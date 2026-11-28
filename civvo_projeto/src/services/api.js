@@ -174,6 +174,7 @@ export const atualizarMeuPerfil = (payload) => doEnvio('PUT', '/perfil/me', payl
 export const perfilOngPublico = (ongId) => doGet(`/perfil/ong/${id(ongId)}`);
 export const perfilDoadorPublico = (userId) => doGet(`/perfil/doador/${id(userId)}`);
 export const ongIdPorUsuario = (userId) => doGet(`/perfil/ong-por-usuario/${id(userId)}`);
+export const buscarPerfis = (q, tipo) => doGet(`/buscar?q=${encodeURIComponent(q || '')}&tipo=${encodeURIComponent(tipo || '')}`);
 /* FormData: image + tipo ('avatar' | 'banner') */
 export const enviarImagemPerfil = (formData) => doEnvio('POST', '/perfil/imagem', formData);
 

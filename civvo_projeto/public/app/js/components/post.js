@@ -244,12 +244,22 @@ async function boostPost(id, dias, btn) {
   go();
 }
 
-async function sharePost(id) {
+function sharePost(id) {
+  openModal(
+    `<h3>Compartilhar publicação</h3>
+     <button type="button" class="btn light full" onclick="closeModal();abrirCompartilharNaCivvo({tipo:'POST_SHARE', sharedPostId:${id}})">Compartilhar no chat da Civvo</button>
+     <button type="button" class="btn ghost full" style="margin-top:8px" onclick="closeModal();compartilharPostFora(${id})">Compartilhar fora (WhatsApp, Instagram…)</button>`,
+    'Compartilhar'
+  );
+}
+
+async function compartilharPostFora(id) {
   const p = POSTS.find((x) => x.id == id);
   const o = ong(p.ong);
   const url = location.href.split('#')[0] + '#/post/' + p.id;
   try {
     if (navigator.share) {
+      /* no celular isso já abre o seletor nativo com WhatsApp, Instagram e os apps usados recentemente */
       await navigator.share({ title: o.name, text: p.text.slice(0, 100), url });
       if (!DEMO) API.compartilharPost(id).catch(() => {});
       return;

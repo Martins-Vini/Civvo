@@ -63,7 +63,8 @@ function renderStory() {
         ${esc(it.caption || '')}
       </div>
       <div class="rp">
-        <input aria-label="Responder" placeholder="Responder…" onkeydown="if(event.key=='Enter'&&this.value.trim()){if(!DEMO){emBreve('Responder momentos estará disponível em breve.');return}toast('Resposta enviada.');this.value=''}">
+        <input aria-label="Responder" placeholder="Responder…" onkeydown="if(event.key=='Enter'){responderMomento(this)}">
+        <button class="sh" aria-label="Compartilhar momento" onclick="compartilharMomento()">${ic('share')}</button>
         <button class="sh ${lk ? 'liked' : ''}" aria-label="Curtir" aria-pressed="${lk}" onclick="likeStory(this)">${ic('heart')}</button>
       </div>
       <div class="tz">
@@ -107,6 +108,53 @@ function likeStory(b) {
   STLIKE.has(k) ? STLIKE.delete(k) : STLIKE.add(k);
   b.classList.toggle('liked');
   b.setAttribute('aria-pressed', STLIKE.has(k));
+}
+
+/* envia a resposta pro chat da ONG que postou o Momento (o back já cria a conversa, se não existir) */
+async function responderMomento(input) {
+  const texto = input.value.trim();
+  if (!texto) return;
+
+  const s = STORIES[SIDX];
+  const m = s && s.imgs[IIDX];
+  const it = typeof m == 'string' ? { caption: m } : m;
+
+  if (DEMO) {
+    toast('Resposta enviada.');
+    input.value = '';
+    return;
+  }
+
+  if (!it || !it.id) {
+    toast('Não foi possível identificar este Momento.');
+    return;
+  }
+
+  input.disabled = true;
+  try {
+    const userId = await usuarioDaOng(s.o);
+    if (!userId) throw new Error('Não foi possível identificar a ONG.');
+    await ChatBackend.enviar(String(userId), { tipo: 'MOMENT_REPLY', texto, momentId: it.id });
+    toast('Resposta enviada para a ONG.');
+    input.value = '';
+  } catch (e) {
+    toast(e.message || 'Não foi possível enviar a resposta.');
+  } finally {
+    input.disabled = false;
+  }
+}
+
+/* compartilhar o Momento com alguém da Civvo */
+function compartilharMomento() {
+  const s = STORIES[SIDX];
+  const m = s && s.imgs[IIDX];
+  const it = typeof m == 'string' ? { caption: m } : m;
+
+  if (DEMO) return emBreve('Compartilhar Momentos estará disponível em breve.');
+  if (!it || !it.id) return toast('Não foi possível identificar este Momento.');
+
+  pauseStory();
+  abrirCompartilharNaCivvo({ tipo: 'MOMENT_SHARE', momentId: it.id });
 }
 
 function stepStory(d) {

@@ -258,11 +258,47 @@ function chatItensHtml() {
   return `<div class="emp chat-emp">${ic('chat')}<p><b>Nenhuma conversa ainda</b></p><p>${dica}</p></div>`;
 }
 
+/* prévia dentro da bolha quando a mensagem é um post, perfil ou Momento compartilhado */
+function chatCorpoCompartilhado(m) {
+  if (m.tipoCompartilhado == 'post_share') {
+    const p = POSTS.find((x) => x.id == m.sharedPostId);
+    const o = p && ong(p.ong);
+    if (p && o) {
+      return `<a class="bub-share" href="#/post/${p.id}" style="display:flex;align-items:center;gap:8px;color:inherit;text-decoration:none">
+        ${av(o.name, o.h, 36)}
+        <div style="min-width:0"><b>${esc(o.name)}</b><br><small style="opacity:.8">${esc((p.text || '').slice(0, 60))}</small></div>
+      </a>`;
+    }
+    return `<a class="bub-share" href="#/post/${esc(m.sharedPostId)}" style="display:flex;align-items:center;gap:8px;color:inherit;text-decoration:none">${ic('file')}<span>Publicação compartilhada</span></a>`;
+  }
+
+  if (m.tipoCompartilhado == 'profile_share') {
+    const ehOng = m.sharedProfileType == 'ONG';
+    const href = ehOng ? `#/ong/${m.sharedProfileId}` : `#/doador/${m.sharedProfileId}`;
+    const o = ehOng ? ong(m.sharedProfileId) : null;
+    const nome = o ? o.name : ehOng ? 'ONG' : 'Doador(a)';
+    return `<a class="bub-share" href="${href}" style="display:flex;align-items:center;gap:8px;color:inherit;text-decoration:none">
+        ${o ? av(o.name, o.h, 36) : ic('user')}
+        <div><b>${esc(nome)}</b><br><small style="opacity:.8">${ehOng ? 'Perfil de ONG' : 'Perfil de doador(a)'}</small></div>
+      </a>`;
+  }
+
+  /* moment_share e moment_reply: miniatura do Momento */
+  const miniUrl = chatUrl(m.moment?.media_url || m.midia_url);
+  const miniatura = miniUrl
+    ? `<img class="bub-img" style="max-width:160px" src="${esc(miniUrl)}" alt="Momento" loading="lazy">`
+    : '<div class="bub-img bub-sem" style="max-width:160px">Momento indisponível</div>';
+  const legenda = m.tipoCompartilhado == 'moment_reply' ? 'Respondeu ao Momento' : 'Compartilhou um Momento';
+  return `${miniatura}<small style="display:block;margin-top:4px;opacity:.8">${legenda}</small>${m.texto ? `<p>${chatTextoHtml(m.texto)}</p>` : ''}`;
+}
+
 function chatMsgHtml(m) {
   const u = chatUrl(m.midia_url);
   let corpo = '';
 
-  if (m.tipo == 'IMAGE') {
+  if (m.tipoCompartilhado) {
+    corpo = chatCorpoCompartilhado(m);
+  } else if (m.tipo == 'IMAGE') {
     corpo =
       (u
         ? `<button type="button" class="bub-zoom" onclick="chatZoom('${esc(m.id)}')" aria-label="Ampliar imagem"><img class="bub-img" src="${esc(u)}" alt="Imagem enviada" loading="lazy" onload="chatRolarFim()"></button>`
@@ -1227,6 +1263,52 @@ async function chatAbrirConversa(peer) {
 }
 
 /* botão "Mensagem" do perfil da ONG (o id recebido é o do perfil da ONG; o chat usa o id do usuário dela) */
+/* Seletor "compartilhar com alguém da Civvo": usado tanto para posts (post.js) quanto para Momentos (story-viewer.js).
+   payload: o mesmo objeto que ChatBackend.enviar() espera (tipo, sharedPostId | sharedProfileType+sharedProfileId | momentId). */
+let COMPARTILHAR_PAYLOAD = null;
+
+async function abrirCompartilharNaCivvo(payload) {
+  COMPARTILHAR_PAYLOAD = payload;
+  openModal('<h3>Compartilhar</h3><p class="emp">Carregando suas conversas…</p>', 'Compartilhar');
+
+  let contatos = [];
+  try {
+    contatos = (await ChatBackend.listarContatos()) || [];
+  } catch {
+    contatos = [];
+  }
+
+  if (!contatos.length) {
+    openModal('<h3>Compartilhar</h3><p class="emp">Você ainda não segue nem é seguido por ninguém pra compartilhar por aqui.</p>', 'Compartilhar');
+    return;
+  }
+
+  const linhas = contatos
+    .map(
+      (c) => `
+        <button type="button" class="sg" style="width:100%;border:0;background:none;cursor:pointer;text-align:left" onclick="compartilharComContato('${esc(c.id)}', this)">
+          ${av(c.nome, (Number(c.id) * 70) % 360, 38, imgOk(c.avatar))}
+          <div><b>${esc(c.nome)}</b><small>${c.tipo == 'ONG' ? 'ONG' : 'Doador(a)'}</small></div>
+        </button>`
+    )
+    .join('');
+
+  openModal(`<h3>Compartilhar com…</h3>${linhas}`, 'Compartilhar');
+}
+
+async function compartilharComContato(peerId, btn) {
+  if (!COMPARTILHAR_PAYLOAD) return;
+  btn.disabled = true;
+  try {
+    await ChatBackend.enviar(peerId, COMPARTILHAR_PAYLOAD);
+    closeModal();
+    toast('Compartilhado!');
+  } catch (e) {
+    toast(e.message || 'Não foi possível compartilhar.');
+    btn.disabled = false;
+  }
+}
+
 /* userId (USERS.id) -> ongId (ONGS_PROFILES.id) | null, para linkar o cabeçalho do chat quando o peer é ONG */
 const ONG_ID_POR_USUARIO = {};
 
@@ -1241,8 +1323,23 @@ function ongIdDoUsuario(userId) {
     .catch(() => {})
     .finally(() => {
       if (location.hash.startsWith('#/chats')) go();
+      /* comentários (post-viewer ou #/post/:id) têm sua própria renderização, fora do go() do roteador */
+      if (typeof drawComments == 'function' && typeof CURPOST != 'undefined' && CURPOST) drawComments(CURPOST);
     });
   return null;
+}
+
+/* USERS.id de uma ONG a partir do id do perfil dela (ONGS_PROFILES.id) */
+async function usuarioDaOng(ongId) {
+  let userId = ONG_PERFIL[ongId]?.dados?.userId;
+  if (!userId) {
+    try {
+      userId = (await API.perfilOngPublico(ongId)).user_id;
+    } catch {
+      userId = null;
+    }
+  }
+  return userId || null;
 }
 
 async function chatAbrirComOng(ongId) {
@@ -1253,15 +1350,7 @@ async function chatAbrirComOng(ongId) {
 
   if (!temRecurso('chat')) return upsell('chat');
 
-  let userId = ONG_PERFIL[ongId]?.dados?.userId;
-  if (!userId) {
-    try {
-      userId = (await API.perfilOngPublico(ongId)).user_id;
-    } catch (e) {
-      userId = null;
-    }
-  }
-
+  const userId = await usuarioDaOng(ongId);
   if (!userId) return toast('Não foi possível iniciar a conversa agora.');
 
   const o = ong(ongId);

@@ -38,9 +38,21 @@ function chatMsgDoBack(r, meuId) {
   const remetente = r.sender_id ?? r.senderId;
   const criada = r.created_at ?? r.createdAt;
 
+  const tipoCompartilhado = String(r.media_type ?? r.mediaType ?? '').toLowerCase();
+
   return {
     id: r.id,
     tipo: CHAT_TIPOS.includes(tipo) ? tipo : 'TEXT',
+    /* post/perfil/momento compartilhado: não é nenhum dos 5 tipos de mídia "normais",
+       então a tela precisa saber qual é esse tipo especial pra montar a prévia certa */
+    tipoCompartilhado: ['post_share', 'profile_share', 'moment_share', 'moment_reply'].includes(tipoCompartilhado)
+      ? tipoCompartilhado
+      : null,
+    sharedPostId: r.shared_post_id ?? r.sharedPostId ?? null,
+    sharedProfileType: r.shared_profile_type ?? r.sharedProfileType ?? null,
+    sharedProfileId: r.shared_profile_id ?? r.sharedProfileId ?? null,
+    momentId: r.moment_id ?? r.momentId ?? null,
+    moment: r.moment ?? null, /* { id, media_url } quando o back já manda a prévia pronta */
     texto: r.content ?? r.texto ?? '',
     midia_url: r.media_url ?? r.mediaUrl ?? '',
     audio_segundos: r.audio_duration_seconds ?? r.audioSeconds ?? 0,
@@ -245,6 +257,12 @@ const ChatApi = (() => {
         audioSeconds: p.audioSegundos || 0,
         mediaName: nome || null,
         mediaSize: tamanho || null,
+        /* compartilhamento: tipo 'POST_SHARE' | 'PROFILE_SHARE' | 'MOMENT_SHARE' | 'MOMENT_REPLY'
+           (o back já sabe lidar com esses 4 tipos, só faltava o front mandar os campos) */
+        sharedPostId: p.sharedPostId ?? null,
+        sharedProfileType: p.sharedProfileType ?? null,
+        sharedProfileId: p.sharedProfileId ?? null,
+        momentId: p.momentId ?? null,
       };
 
       return new Promise((ok, erro) => {
