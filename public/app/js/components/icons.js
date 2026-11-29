@@ -33,6 +33,13 @@ const I = {
   mute: '<path d="M18 8a6 6 0 00-9.5-4.9M6.3 6.3C6.1 6.9 6 7.4 6 8c0 7-3 9-3 9h13M13.7 21a2 2 0 01-3.4 0M3 3l18 18"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
   story: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3"/>',
+  reply: '<path d="M9 14L4 9l5-5M4 9h10a6 6 0 016 6v3"/>',
+  smile: '<circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2.5 4 2.5 4-2.5 4-2.5M9 9.5v.01M15 9.5v.01"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 012-2h9"/>',
+  forward: '<path d="M15 14l5-5-5-5M20 9H10a6 6 0 00-6 6v3"/>',
+  more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
   handshake: '<path d="M8 12l3 3 2-2 3 3"/><path d="M2 11l5-4 4 2 2-2 4 3 5-2v6l-5 2-4-3-2 2-4-2-5 4z"/>',
 };
 

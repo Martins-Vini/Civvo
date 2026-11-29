@@ -984,3 +984,253 @@
     transition: none;
   }
 }
+
+/* =====================================================================
+   Responder, reagir, editar, apagar, fixar, emoji, "digitando…" e online
+   ===================================================================== */
+
+/* ---- botão "⋯" ao lado do balão (aparece ao passar o mouse ou receber foco) ---- */
+.bub-w { gap: 4px; }
+
+.bub-more {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 4px;
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--mut);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .12s;
+}
+
+.bub-w.me .bub-more { order: -1; }
+.bub-w:hover .bub-more,
+.bub-w:focus-within .bub-more,
+.bub-more:focus-visible { opacity: 1; }
+.bub-more:hover { background: rgba(127, 127, 127, .16); }
+.bub-more:focus-visible { outline: 2px solid var(--pri); }
+.bub-more svg { width: 18px; height: 18px; display: block; }
+
+/* celular: o menu abre com toque longo; o botão continua existindo só para leitores de tela */
+@media (hover: none) {
+  .bub-more {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    opacity: 1;
+  }
+}
+
+.bub.sel { outline: 2px solid var(--pri); outline-offset: 1px; }
+
+/* ---- citação (mensagem respondida) ---- */
+.bub-quote {
+  display: block;
+  width: 100%;
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  border: 0;
+  border-left: 3px solid var(--pri);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--pri) 10%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bub.me .bub-quote {
+  border-left-color: currentColor;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.bub-quote b { display: block; font-size: 12px; }
+.bub-quote span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .85; }
+.bub-quote.ap span { font-style: italic; }
+.bub-quote:focus-visible { outline: 2px solid var(--pri); outline-offset: 1px; }
+
+/* ---- etiquetas do balão ---- */
+.bub-enc { display: flex; align-items: center; gap: 4px; margin-bottom: 2px; font-size: 12px; font-style: italic; opacity: .8; }
+.bub-enc svg { width: 13px; height: 13px; flex: none; }
+.bub-apagada { display: flex; align-items: center; gap: 6px; opacity: .75; }
+.bub-apagada svg { width: 15px; height: 15px; flex: none; }
+.bub-ed { font-style: italic; }
+.bub-pin svg { width: 12px; height: 12px; display: block; }
+
+/* visto: verde claro no tema claro; verde escuro sobre o balão claro do tema escuro */
+.bub-tick.lida svg { stroke: #5eead4; }
+.t-escuro .bub-tick.lida svg { stroke: #0a7d4f; }
+
+/* ---- reações ---- */
+.bub-reacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+
+.bub-re {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.bub-re small { font-size: 11px; color: var(--mut); }
+.bub-re.eu { border-color: var(--pri); background: color-mix(in srgb, var(--pri) 14%, var(--card)); }
+.bub-re:focus-visible { outline: 2px solid var(--pri); outline-offset: 1px; }
+
+/* ---- menu de ações ---- */
+.chat-menu {
+  position: absolute;
+  z-index: 20;
+  width: min(260px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .22);
+}
+
+.chat-menu-re {
+  display: flex;
+  justify-content: space-between;
+  gap: 2px;
+  margin-bottom: 4px;
+  padding: 2px 2px 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.chat-menu-re button {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.chat-menu-re button:hover,
+.chat-menu-re button.eu { background: color-mix(in srgb, var(--pri) 16%, transparent); }
+.chat-menu-re button:focus-visible,
+.chat-menu-i:focus-visible { outline: 2px solid var(--pri); }
+
+.chat-menu-i {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-menu-i:hover { background: rgba(127, 127, 127, .14); }
+.chat-menu-i svg { width: 18px; height: 18px; flex: none; }
+.chat-menu-i.perigo { color: var(--bad); }
+
+/* ---- barra de resposta / edição, acima da caixa de texto ---- */
+.chat-barra { margin-bottom: 8px; }
+.chat-barra[hidden] { display: none; }
+
+.chat-barra-c {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 10px;
+  border-left: 3px solid var(--pri);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--pri) 10%, transparent);
+}
+
+.chat-barra-i svg { width: 18px; height: 18px; display: block; color: var(--pri); }
+.chat-barra-t { flex: 1; min-width: 0; }
+.chat-barra-t b { display: block; font-size: 13px; color: var(--ink-g); }
+.chat-barra-t small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mut); font-size: 12.5px; }
+
+/* editando: só o texto e o botão de enviar */
+.chat-comp.editando [data-env]:not(#chatSend) { display: none; }
+.chat-comp.gravando .chat-barra,
+.chat-comp.gravando .chat-emoji { display: none; }
+
+/* ---- emojis ---- */
+.chat-emoji {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  gap: 2px;
+  max-height: 168px;
+  margin-bottom: 8px;
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.chat-emoji[hidden] { display: none; }
+.chat-emoji button { height: 38px; border: 0; border-radius: 8px; background: transparent; font-size: 22px; cursor: pointer; }
+.chat-emoji button:hover { background: rgba(127, 127, 127, .16); }
+.chat-emoji button:focus-visible { outline: 2px solid var(--pri); }
+
+/* ---- mensagem fixada (barra abaixo do cabeçalho) ---- */
+.chat-pin {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-pin svg { width: 18px; height: 18px; flex: none; color: var(--pri); }
+.chat-pin span { min-width: 0; }
+.chat-pin b { display: block; font-size: 12.5px; color: var(--pri); }
+.chat-pin small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mut); font-size: 13px; }
+.chat-pin:focus-visible { outline: 2px solid var(--pri); outline-offset: -2px; }
+
+/* ---- "digitando…" e online ---- */
+.chat-sub.dig,
+.chat-prev.dig { color: var(--pri); font-style: italic; }
+.chat-sub.on { color: #0a7d4f; }
+.t-escuro .chat-sub.on { color: #6ee7b7; }
+
+/* ---- lista: botão de privacidade ao lado de "Nova" ---- */
+.chat-lh-a { display: flex; align-items: center; gap: 6px; }
+
+/* ---- janelas: privacidade e apagar ---- */
+.chat-sw { display: flex; align-items: flex-start; gap: 12px; margin-top: 12px; cursor: pointer; }
+.chat-sw input { flex: none; width: 20px; height: 20px; margin-top: 2px; accent-color: var(--pri); }
+.chat-sw b { display: block; }
+.chat-sw small { display: block; margin-top: 2px; color: var(--mut); }
+.chat-apagar-p { margin: 8px 0 14px; color: var(--mut); }
+.chat-apagar { display: flex; flex-direction: column; gap: 8px; }

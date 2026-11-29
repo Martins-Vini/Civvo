@@ -10,7 +10,12 @@
    Peer     { id, nome, tipo: 'DOADOR' | 'ONG', avatar?: url }                       (id = USERS.id do outro usuário)
    Conversa { id, peer, ultima: Mensagem | null, naoLidas: número, conversationId? }   (id = id do outro usuário)
    Mensagem { id, tipo: 'TEXT'|'AUDIO'|'IMAGE'|'VIDEO'|'FILE', texto, midia_url, audio_segundos,
-              nome?, tamanho?, lida, criada_em (ISO), minha } */
+              nome?, tamanho?, lida, entregue, criada_em (ISO), minha,
+              resposta?: { id, autorId, texto, tipo, nome, apagada },   (mensagem que esta responde)
+              reacoes: [{ userId, emoji }], encaminhada, editada, apagada, fixada }
+
+   Recursos de mensagem (responder, reagir, editar, apagar, fixar, "digitando", online): `ChatBackend.recursos`
+   (verdadeiro só na sessão real; no demo a tela esconde esses controles). */
 
 const CHAT_AUDIO_MAX = 60; /* segundos: o CHECK da tabela MESSAGES */
 const CHAT_ARQ_MAX = 20 * 1024 * 1024; /* ajuste conforme o limite de upload do back */
@@ -31,12 +36,20 @@ const chatMeuId = () => window.__civvoSessao?.usuario?.id ?? null;
 
 const CHAT_TIPOS = ['TEXT', 'IMAGE', 'AUDIO', 'VIDEO', 'FILE', 'POST_SHARE', 'PROFILE_SHARE', 'MOMENT_REPLY'];
 
+/* reações do back [{ user_id, emoji }] → [{ userId, emoji }] */
+const chatReacoesDoBack = (lista) => (lista || []).map((x) => ({ userId: x.user_id ?? x.userId, emoji: x.emoji }));
+
+/* presença do back { online, lastSeen, hidden } → { online, lastSeen, oculto } */
+const chatPresencaDoBack = (p) => (p ? { online: !!p.online, lastSeen: p.lastSeen || null, oculto: !!p.hidden } : null);
+
 /* Mensagem do back → Mensagem da tela. Aceita a linha do REST (snake_case) e o payload do socket (camelCase).
    `meuId` = USERS.id de quem está logado. */
 function chatMsgDoBack(r, meuId) {
   const tipo = String(r.media_type ?? r.mediaType ?? 'text').toUpperCase();
   const remetente = r.sender_id ?? r.senderId;
   const criada = r.created_at ?? r.createdAt;
+  const resp = r.reply_to ?? r.replyTo ?? null;
+  const lida = !!(r.is_read ?? r.isRead);
 
   return {
     id: r.id,
@@ -50,7 +63,23 @@ function chatMsgDoBack(r, meuId) {
     sharedProfileType: r.shared_profile_type ?? r.sharedProfileType ?? null,
     sharedProfileId: r.shared_profile_id ?? r.sharedProfileId ?? null,
     momentId: r.moment_id ?? r.momentId ?? null,
-    lida: !!(r.is_read ?? r.isRead),
+    lida,
+    entregue: lida || !!(r.delivered ?? r.isDelivered),
+    resposta: resp
+      ? {
+          id: resp.id,
+          autorId: resp.sender_id ?? resp.senderId,
+          texto: resp.content ?? '',
+          tipo: String(resp.media_type ?? resp.mediaType ?? 'text').toUpperCase(),
+          nome: resp.media_name ?? resp.mediaName ?? '',
+          apagada: !!resp.deleted,
+        }
+      : null,
+    reacoes: chatReacoesDoBack(r.reactions),
+    encaminhada: !!r.forwarded,
+    editada: !!r.edited,
+    apagada: !!r.deleted,
+    fixada: !!r.pinned,
     criada_em: criada ? new Date(criada).toISOString() : new Date().toISOString(),
     minha: meuId != null && remetente != null && remetente == meuId,
   };
@@ -113,10 +142,39 @@ const ChatApi = (() => {
     ouvintes.forEach((fn) => fn({ peerId, conversationId, msg: m }));
   }
 
+  /* pergunta ao servidor e espera o "ack" ({ ok, ... } ou { error }) */
+  function pedir(evento, dados) {
+    return new Promise((ok, erro) => {
+      if (!sock()) return erro(new ChatIndisponivel());
+      const t = setTimeout(() => erro(new Error('O servidor demorou a responder. Tente de novo.')), 10000);
+      sock().emitir(evento, dados, (resp) => {
+        clearTimeout(t);
+        if (resp?.error) erro(new Error(resp.error));
+        else ok(resp || {});
+      });
+    });
+  }
+
   function ligar() {
     if (ligado || !sock()) return;
     ligado = true;
     const s = sock();
+
+    /* eventos de mensagem/presença: chegam na tela como { evento, peerId, ... } */
+    const avisar = (evento, p, extra) => {
+      const conversationId = p?.conversationId ?? p?.conversation_id;
+      const peerId = extra?.peerId ?? peerDoId(conversationId);
+      if (peerId == null) return;
+      ouvintes.forEach((fn) => fn({ evento, peerId: String(peerId), conversationId, ...extra }));
+    };
+
+    s.on('messages_delivered', (p) => avisar('entregues', p));
+    s.on('typing', (p) => p?.userId != chatMeuId() && avisar('digitando', p, { peerId: String(p.userId), valor: !!p.typing }));
+    s.on('message_reaction', (p) => avisar('reacao', p, { messageId: p.messageId, reacoes: chatReacoesDoBack(p.reactions) }));
+    s.on('message_edited', (p) => avisar('editada', p, { msg: chatMsgDoBack(p.message, chatMeuId()) }));
+    s.on('message_deleted', (p) => avisar('apagada', p, { messageId: p.messageId }));
+    s.on('message_pinned', (p) => avisar('fixada', p, { messageId: p.messageId, valor: !!p.pinned }));
+    s.on('presence', (p) => p?.userId != null && avisar('presenca', p, { peerId: String(p.userId), presenca: chatPresencaDoBack(p) }));
 
     s.on('receive_message', aoReceber);
 
@@ -166,6 +224,7 @@ const ChatApi = (() => {
 
   return {
     disponivel: true,
+    recursos: true,
 
     conectado: () => !!sock()?.conectado,
 
@@ -256,6 +315,8 @@ const ChatApi = (() => {
       let nome = p.nome || '';
       let tamanho = p.tamanho || 0;
 
+      if (!p.arquivo && p.midiaUrl) midia = p.midiaUrl; /* encaminhar: reaproveita a mídia que já está no servidor */
+
       if (p.arquivo) {
         const fd = new FormData();
         fd.append('file', p.arquivo, p.nome || 'arquivo');
@@ -283,6 +344,8 @@ const ChatApi = (() => {
         sharedProfileType: p.sharedProfileType || null,
         sharedProfileId: p.sharedProfileId || null,
         momentId: p.momentId || null,
+        replyToId: p.replyToId || null,
+        forwarded: !!p.encaminhada,
       };
 
       return new Promise((ok, erro) => {
@@ -331,6 +394,49 @@ const ChatApi = (() => {
       if (c == null) return;
       await api().chatMarcarLida(c);
     },
+
+    /* "digitando…": só avisa o outro lado (sem resposta); ignora se a conversa ainda não foi aberta */
+    digitando(peerId, ligado) {
+      const c = conversas.get(String(peerId));
+      if (c == null || !sock()?.conectado) return;
+      sock().emitir('typing', { conversationId: c, typing: !!ligado });
+    },
+
+    /* mesma reação de novo = remove; outra = troca. Devolve as reações da mensagem */
+    async reagir(peerId, messageId, emoji) {
+      const r = await pedir('react_message', { messageId, emoji });
+      return chatReacoesDoBack(r.reactions);
+    },
+
+    async editar(peerId, messageId, texto) {
+      const r = await pedir('edit_message', { messageId, content: texto });
+      return chatMsgDoBack(r.message, chatMeuId());
+    },
+
+    /* escopo: 'todos' (some para os dois, até 48 h) | 'mim' */
+    async apagar(peerId, messageId, escopo) {
+      await pedir('delete_message', { messageId, scope: escopo == 'todos' ? 'all' : 'me' });
+    },
+
+    async fixar(peerId, messageId, fixar) {
+      const r = await pedir('pin_message', { messageId, pinned: !!fixar });
+      return !!r.pinned;
+    },
+
+    /* online / visto por último do outro usuário: { online, lastSeen, oculto } ou null se não puder saber */
+    async presenca(peerId) {
+      try {
+        return chatPresencaDoBack((await pedir('presence_get', { userId: Number(peerId) })).presence);
+      } catch {
+        return null;
+      }
+    },
+
+    async privacidade() {
+      return !!(await api().chatPrivacidade())?.ocultarPresenca;
+    },
+
+    definirPrivacidade: (ocultar) => api().chatDefinirPrivacidade(ocultar),
 
     /* Quem posso procurar para começar uma conversa: doador → ONGs que segue; ONG → seguidores e quem segue. */
     async listarContatos() {
@@ -423,8 +529,13 @@ const ChatDemo = (() => {
 
   return {
     disponivel: true,
+    recursos: false /* responder, reagir, editar, apagar, fixar, "digitando" e online só existem na sessão real */,
     conectado: () => true,
     iniciar() {},
+    digitando() {},
+    presenca: () => Promise.resolve(null),
+    privacidade: () => Promise.resolve(false),
+    definirPrivacidade: () => Promise.resolve(),
     parar() {},
     aoReceber: () => () => {},
     garantirConversa: () => Promise.resolve(),

@@ -167,6 +167,12 @@ export const perfilOng = () => doGet('/ong/perfil');
 export const meuPerfil = () => doGet('/perfil/me');
 export const atualizarMeuPerfil = (payload) => doEnvio('PUT', '/perfil/me', payload);
 export const perfilOngPublico = (ongId) => doGet(`/perfil/ong/${id(ongId)}`);
+export const perfilDoadorPublico = (userId) => doGet(`/perfil/doador/${id(userId)}`);
+
+/* ---- Busca (ONGs e doadores) e parcerias entre ONGs ---- */
+export const buscar = (q, tipo) => doGet(`/buscar?q=${id(q)}${tipo ? `&tipo=${id(tipo)}` : ''}`);
+export const solicitarParceria = (toOngId, postId, message) => doEnvio('POST', '/parcerias', { toOngId, postId, message });
+export const responderParceria = (requestId, aceitar) => doEnvio('PUT', `/parcerias/${id(requestId)}/responder`, { aceitar: !!aceitar });
 /* FormData: image + tipo ('avatar' | 'banner') */
 export const enviarImagemPerfil = (formData) => doEnvio('POST', '/perfil/imagem', formData);
 
@@ -176,6 +182,11 @@ export const chatGarantirConversa = (receiverId) => doEnvio('POST', '/chat/conve
 export const chatListarConversas = () => doGet('/chat/conversations');
 export const chatListarMensagens = (conversationId) => doGet(`/chat/conversations/${id(conversationId)}/messages`);
 export const chatMarcarLida = (conversationId) => doEnvio('PUT', `/chat/conversations/${id(conversationId)}/read`);
+/* quem recebeu o pedido de conversa aceita (antes esta função não existia e aceitar dava erro) */
+export const chatAceitarConversa = (conversationId) => doEnvio('PUT', `/chat/conversations/${id(conversationId)}/aceitar`);
+/* privacidade da presença: { ocultarPresenca } (quem oculta não mostra nem vê "online / visto por último") */
+export const chatPrivacidade = () => doGet('/chat/privacidade');
+export const chatDefinirPrivacidade = (ocultarPresenca) => doEnvio('PUT', '/chat/privacidade', { ocultarPresenca: !!ocultarPresenca });
 /* FormData: file → { url, name, size } */
 /* Upload com barra de progresso (fetch não informa o progresso do envio; por isso XMLHttpRequest).
    onProgress(0..100). Devolve { url, name, size }. */
