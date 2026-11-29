@@ -143,7 +143,7 @@ function aplicarFeedReal(feed, curtidas, candidaturas, momentos = []) {
 
 async function buscarFeedReal() {
   const opcional = (p) => p.catch(() => []);
-  const [feed, curtidas, candidaturas, momentos, seguidas, vistos, meuPerfil, doacoes] = await Promise.all([
+  const [feed, curtidas, candidaturas, momentos, seguidas, vistos, meuPerfil, doacoes, seguindoLista] = await Promise.all([
     API.listarFeed(),
     opcional(API.historicoCurtidas()),
     ROLE == 'doador' ? opcional(API.historicoVoluntariado()) : Promise.resolve([]),
@@ -152,6 +152,7 @@ async function buscarFeedReal() {
     opcional(API.momentosVistos()),
     ROLE == 'admin' ? Promise.resolve(null) : opcional(API.meuPerfil()),
     ROLE == 'doador' ? opcional(API.minhasDoacoes()) : Promise.resolve([]),
+    ROLE == 'admin' ? Promise.resolve([]) : opcional(API.minhaListaSeguindo()),
   ]);
 
   if (!Array.isArray(feed)) throw new Error('Resposta inesperada do servidor.');
@@ -165,6 +166,13 @@ async function buscarFeedReal() {
 
   FOLLOW.clear();
   lista(seguidas).forEach((x) => FOLLOW.add(Number(x)));
+
+  /* doadores que eu sigo (USERS.id): sem isso o botão "Seguindo" voltava para "Seguir" ao recarregar */
+  FOLLOW_DOADORES.clear();
+  lista(seguindoLista).forEach((u) => {
+    if (u && u.ong_id == null && u.user_id != null) FOLLOW_DOADORES.add(Number(u.user_id));
+  });
+  carregarContagensMinhaConta();
 
   /* momentos que eu já vi (moldura cinza) */
   MOM_VISTOS.clear();

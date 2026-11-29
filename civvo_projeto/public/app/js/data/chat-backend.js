@@ -22,7 +22,8 @@ const CHAT_ARQ_MAX = 20 * 1024 * 1024; /* ajuste conforme o limite de upload do 
 const CHAT_TEXTO_MAX = 2000;
 
 /* Regra do banco (trigger trg_check_message_restriction): doador não envia mensagem para doador. */
-const chatPodeConversar = (tipoA, tipoB) => !(tipoA == 'DOADOR' && tipoB == 'DOADOR');
+/* doador ↔ doador agora é permitido: o back cria a conversa como PENDENTE e o outro lado aceita */
+const chatPodeConversar = () => true;
 
 class ChatIndisponivel extends Error {
   constructor() {

@@ -432,8 +432,10 @@ function mvDesenhar() {
       <div class="mv-bot">
         ${m.caption ? `<p class="mv-cap">${esc(m.caption)}</p>` : ''}
         ${grp.own ? '' : `<div class="mv-reply">
-            <input disabled aria-label="Responder ao momento" placeholder="Responder…" title="As respostas pelo chat chegam em breve">
-            <button class="mv-btn" disabled aria-label="Enviar resposta" title="Em breve">${lc('send', 22)}</button>
+            <input id="mvReplyIn" aria-label="Responder ao momento" placeholder="Responder…" maxlength="500" autocomplete="off"
+                   onfocus="mvPausar(true)" onblur="mvPausar(false)"
+                   onkeydown="if(event.key==='Enter'){event.preventDefault();mvResponder()}">
+            <button class="mv-btn" aria-label="Enviar resposta" title="Enviar" onclick="mvResponder()">${lc('send', 22)}</button>
           </div>`}
       </div>
     </div>
@@ -546,8 +548,44 @@ function mvLigarToque() {
   });
 }
 
+/* envia a resposta do momento para o chat da ONG que o publicou (o back cria a conversa se não existir) */
+async function mvResponder() {
+  const input = document.getElementById('mvReplyIn');
+  if (!input || !MV) return;
+  const texto = input.value.trim();
+  if (!texto) return;
+
+  const grp = MV.grupos[MV.g];
+  const m = grp.imgs[MV.i];
+
+  if (DEMO) {
+    toast('Resposta enviada.');
+    input.value = '';
+    return;
+  }
+  if (m.id == null) return toast('Não foi possível identificar este Momento.');
+
+  input.disabled = true;
+  try {
+    const userId = await usuarioDaOng(grp.o);
+    if (!userId) throw new Error('Não foi possível identificar a ONG.');
+    await ChatBackend.enviar(String(userId), { tipo: 'MOMENT_REPLY', texto, momentId: m.id });
+    toast('Resposta enviada para a ONG.');
+    input.value = '';
+  } catch (e) {
+    toast(e.message || 'Não foi possível enviar a resposta.');
+  } finally {
+    input.disabled = false;
+  }
+}
+
 function mvTecla(e) {
   if (!MV) return;
+  /* digitando a resposta: as teclas não podem passar/pausar o momento */
+  if (e.target && e.target.tagName === 'INPUT') {
+    if (e.key === 'Escape') e.target.blur();
+    return;
+  }
   if (e.key === 'Escape') mvFechar();
   else if (e.key === 'ArrowRight') mvProx();
   else if (e.key === 'ArrowLeft') mvAnt();

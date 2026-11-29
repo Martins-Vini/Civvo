@@ -57,8 +57,10 @@ function filtraLista(v) {
   });
 }
 
-/* tipo: 'seguidores' | 'seguindo'; ongId null = a lista da minha conta (doador) */
-async function abrirLista(tipo, ongId) {
+/* tipo: 'seguidores' | 'seguindo'.
+   ongId = lista de uma ONG; ongId null + userId = lista de um usuário (USERS.id, ex.: doador);
+   os dois null = "seguindo" da minha conta */
+async function abrirLista(tipo, ongId, userId) {
   if (DEMO) return emBreve('As listas de seguidores estarão disponíveis em breve.');
 
   const titulo = tipo == 'seguidores' ? 'Seguidores' : 'Seguindo';
@@ -70,7 +72,13 @@ async function abrirLista(tipo, ongId) {
   );
 
   try {
-    const lista = await (ongId == null ? API.minhaListaSeguindo() : API.listaOng(ongId, tipo));
+    const lista = await (ongId != null
+      ? API.listaOng(ongId, tipo)
+      : userId != null
+        ? API.listaUsuario(userId, tipo)
+        : tipo == 'seguidores'
+          ? API.listaUsuario(window.__civvoSessao?.usuario?.id, 'seguidores')
+          : API.minhaListaSeguindo());
     const el = $('#flb');
     if (!el) return; /* o modal foi fechado */
     el.removeAttribute('role');
@@ -482,10 +490,15 @@ V.perfil = () => {
 
   sections.push(['', blocoExcluirConta(), 0]);
 
+  const meuId = window.__civvoSessao?.usuario?.id;
+  const minhasCont = meuId ? DOADOR_CONT[meuId] : null;
+  if (!DEMO) carregarContagensMinhaConta();
+
   const meta = [
     [ap, 'doações aprovadas'],
     [USER.apoios.length, 'ONGs apoiadas'],
-    [FOLLOW.size, 'seguindo', "abrirLista('seguindo', null)"],
+    [minhasCont && minhasCont.seguidores != null ? minhasCont.seguidores : '—', 'seguidores', "abrirLista('seguidores', null)"],
+    [minhasCont && minhasCont.seguindo != null ? minhasCont.seguindo : FOLLOW.size + FOLLOW_DOADORES.size, 'seguindo', "abrirLista('seguindo', null)"],
   ];
 
   const owner = `<div class="acts"><a class="btn ghost sm" href="#/editar-perfil">${lc('pencil', 16)} Editar perfil</a></div>`;
@@ -591,6 +604,34 @@ function ongTab(o, sec, ps) {
 /* ---- Perfil público do doador (clicável a partir do chat ou da lista de principais doadores) ---- */
 const DOADOR_PERFIL = {}; /* userId -> { dados } | { erro: true } */
 
+/* contadores de seguidores/seguindo de um usuário (USERS.id): do doador visitado e da minha conta */
+const DOADOR_CONT = {}; /* userId -> { seguidores, seguindo, euSigo, segueMe, ts } */
+
+function carregarContagensUsuario(userId) {
+  if (DEMO || !userId || DOADOR_CONT[userId]?.carregando) return;
+  DOADOR_CONT[userId] = { ...(DOADOR_CONT[userId] || {}), carregando: true };
+  API.contagensUsuario(userId)
+    .then((r) => {
+      DOADOR_CONT[userId] = { ...r, ts: Date.now() };
+      /* o back também diz se eu já sigo: mantém o botão certo mesmo que o feed ainda não tenha carregado */
+      if (r.euSigo) FOLLOW_DOADORES.add(Number(userId));
+    })
+    .catch(() => {
+      DOADOR_CONT[userId] = { seguidores: 0, seguindo: 0, ts: Date.now() };
+    })
+    .finally(() => {
+      if (location.hash.startsWith('#/doador/' + userId) || location.hash.startsWith('#/perfil')) go();
+    });
+}
+
+/* contadores da minha própria conta (para o #/perfil do doador) */
+function carregarContagensMinhaConta(forcar) {
+  const meuId = window.__civvoSessao?.usuario?.id;
+  if (DEMO || !meuId) return;
+  if (forcar) delete DOADOR_CONT[meuId];
+  if (!DOADOR_CONT[meuId]) carregarContagensUsuario(meuId);
+}
+
 function carregarPerfilDoador(userId) {
   if (DOADOR_PERFIL[userId]) return; // já carregado ou carregando
   DOADOR_PERFIL[userId] = {};
@@ -622,11 +663,22 @@ V.doador = (idParam) => {
   const d = cache.dados;
   const nome = [d.nome, d.sobrenome].filter(Boolean).join(' ').trim() || 'Doador(a)';
   const isFollowing = FOLLOW_DOADORES.has(userId);
+  const souEu = Number(window.__civvoSessao?.usuario?.id) === userId;
 
-  const acts = `<div class="acts">
+  const cont = DOADOR_CONT[userId];
+  if (!DEMO && (!cont || (!cont.carregando && Date.now() - cont.ts > 20000))) carregarContagensUsuario(userId);
+
+  const acts = souEu || ROLE == 'admin'
+    ? ''
+    : `<div class="acts">
       <button class="btn light sm" data-fo="${userId}" aria-pressed="${isFollowing}" onclick="seguirDoadorClick(${userId}, this)">${isFollowing ? 'Seguindo' : 'Seguir'}</button>
       <button class="btn ghost sm" onclick="chatAbrirComDoador(${userId}, '${esc(nome)}', '${esc(imgOk(d.avatar_url) || '')}')">Mensagem</button>
     </div>`;
+
+  const metaDoador = [
+    [cont && cont.seguidores != null ? cont.seguidores : '—', 'seguidores', `abrirLista('seguidores', null, ${userId})`],
+    [cont && cont.seguindo != null ? cont.seguindo : '—', 'seguindo', `abrirLista('seguindo', null, ${userId})`],
+  ];
 
   const causasHtml = (d.causas || []).length
     ? `<div class="chips dk">${d.causas.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>`
@@ -639,7 +691,7 @@ V.doador = (idParam) => {
       nome,
       (userId * 70) % 360,
       [d.cidade, d.estado].filter(Boolean).join(' · ') || d.bio || 'Sem descrição',
-      [],
+      metaDoador,
       sections,
       acts,
       d.redes || {},

@@ -136,6 +136,9 @@ export const contagensOng = (ongId) => doGet(`/followers/ong/${id(ongId)}/contag
 /* tipo: 'seguidores' | 'seguindo' */
 export const listaOng = (ongId, tipo) => doGet(`/followers/ong/${id(ongId)}/${id(tipo)}`);
 export const minhaListaSeguindo = () => doGet('/followers/me/seguindo');
+/* seguidores/seguindo de qualquer usuário pelo USERS.id (perfil do doador) */
+export const contagensUsuario = (userId) => doGet(`/followers/user/${id(userId)}/contagens`);
+export const listaUsuario = (userId, tipo) => doGet(`/followers/user/${id(userId)}/${id(tipo)}`);
 
 /* ---- Notificações ---- */
 export const listarNotificacoes = () => doGet('/notificacoes');
