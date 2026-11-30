@@ -28,7 +28,22 @@ function ligarOuvintes(evento) {
 }
 
 function eventosOuvidos() {
-  return ['receive_message', 'chat_error', 'messages_read', 'connect', 'disconnect', 'connect_error'];
+  return [
+    'receive_message',
+    'chat_error',
+    'messages_read',
+    'connect',
+    'disconnect',
+    'connect_error',
+    /* novos: entrega, "digitando", reações, edição, exclusão, fixadas e presença */
+    'messages_delivered',
+    'typing',
+    'message_reaction',
+    'message_edited',
+    'message_deleted',
+    'message_pinned',
+    'presence',
+  ];
 }
 
 export const chatSocket = {

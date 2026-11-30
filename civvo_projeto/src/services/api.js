@@ -136,6 +136,9 @@ export const contagensOng = (ongId) => doGet(`/followers/ong/${id(ongId)}/contag
 /* tipo: 'seguidores' | 'seguindo' */
 export const listaOng = (ongId, tipo) => doGet(`/followers/ong/${id(ongId)}/${id(tipo)}`);
 export const minhaListaSeguindo = () => doGet('/followers/me/seguindo');
+/* seguidores/seguindo de qualquer usuário pelo USERS.id (perfil do doador) */
+export const contagensUsuario = (userId) => doGet(`/followers/user/${id(userId)}/contagens`);
+export const listaUsuario = (userId, tipo) => doGet(`/followers/user/${id(userId)}/${id(tipo)}`);
 
 /* ---- Notificações ---- */
 export const listarNotificacoes = () => doGet('/notificacoes');
@@ -199,6 +202,11 @@ export const chatGarantirConversa = (receiverId) => doEnvio('POST', '/chat/conve
 export const chatListarConversas = () => doGet('/chat/conversations');
 export const chatListarMensagens = (conversationId) => doGet(`/chat/conversations/${id(conversationId)}/messages`);
 export const chatMarcarLida = (conversationId) => doEnvio('PUT', `/chat/conversations/${id(conversationId)}/read`);
+/* quem recebeu o pedido de conversa aceita (antes esta função não existia e aceitar dava erro) */
+export const chatAceitarConversa = (conversationId) => doEnvio('PUT', `/chat/conversations/${id(conversationId)}/aceitar`);
+/* privacidade da presença: { ocultarPresenca } (quem oculta não mostra nem vê "online / visto por último") */
+export const chatPrivacidade = () => doGet('/chat/privacidade');
+export const chatDefinirPrivacidade = (ocultarPresenca) => doEnvio('PUT', '/chat/privacidade', { ocultarPresenca: !!ocultarPresenca });
 /* FormData: file → { url, name, size } */
 /* Upload com barra de progresso (fetch não informa o progresso do envio; por isso XMLHttpRequest).
    onProgress(0..100). Devolve { url, name, size }. */

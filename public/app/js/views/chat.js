@@ -17,6 +17,28 @@ let CHAT_PEND = null; /* anexo escolhido, aguardando confirmação */
 let CHAT_BC = { q: '', ids: [], i: -1 }; /* busca dentro da conversa */
 let CHAT_PREF = { fixadas: {}, silenciadas: {} }; /* preferências guardadas só neste navegador */
 
+/* responder, reagir, editar, apagar, fixar, encaminhar, "digitando" e online */
+const CHAT_REACOES = ['👍', '❤️', '😂', '😮', '😢', '🙏']; /* a MESMA lista do back (REACOES em models/chatModel.js) */
+const CHAT_EMOJIS = [
+  '😀', '😁', '😂', '🤣', '😊', '😍', '🥰', '😘', '😉', '😎', '🤗', '🤔',
+  '😮', '😢', '😭', '😡', '🙄', '😴', '🤝', '👏', '🙌', '🙏', '👍', '👎',
+  '👋', '💪', '❤️', '💙', '💚', '💛', '🧡', '💜', '🎉', '🎁', '🌟', '✨',
+  '🔥', '✅', '❌', '⚠️', '📌', '📎', '📅', '📍', '🏠', '🍲', '🥫', '👕',
+];
+const CHAT_EDITAR_MIN = 15; /* iguais aos limites do back (EDITAR_ATE_MIN / APAGAR_TODOS_ATE_MIN) */
+const CHAT_APAGAR_TODOS_H = 48;
+const CHAT_REPLY = {}; /* id da conversa → mensagem que está sendo respondida */
+let CHAT_EDIT = null; /* { id (conversa), msg, texto, rascunho } enquanto uma mensagem é editada */
+let CHAT_MENU = null; /* menu de ações aberto: { id (mensagem), origem (botão que o abriu) } */
+let CHAT_ENC = null; /* mensagem escolhida para encaminhar: { conv, id } */
+let CHAT_ENGOLIR = false; /* o clique que vem logo depois de um toque longo não deve fechar o menu */
+let CHAT_LP = null; /* toque longo em andamento */
+const CHAT_DIG = {}; /* id do contato → { t } enquanto ele está digitando */
+const CHAT_PRES = {}; /* id do contato → { online, lastSeen, oculto } */
+const CHAT_PRES_TENTOU = new Set();
+const CHAT_PIN_I = {}; /* id da conversa → qual mensagem fixada a barra mostra */
+const CHAT_TYPING = { ativo: false, ultimo: 0, t: null, conv: null }; /* o que EU estou emitindo */
+
 /* ---------- utilitários ---------- */
 
 const chatUrl = (u) => (/^(https:|blob:|data:image\/)/i.test(u || '') ? u : '');
@@ -55,6 +77,7 @@ const chatConv = (id) => CHATS.find((c) => c.id == id);
 function chatPreview(m) {
   if (!m) return 'Nenhuma mensagem ainda';
   if (m.status == 'erro') return 'Mensagem não enviada';
+  if (m.apagada) return m.minha ? 'Você apagou esta mensagem' : 'Mensagem apagada';
   const t = { TEXT: m.texto, IMAGE: m.texto || 'Foto', VIDEO: 'Vídeo', AUDIO: `Áudio (${chatDur(m.audio_segundos)})`, FILE: chatNomeArquivo(m) }[m.tipo] || '';
   return (m.minha ? 'Você: ' : '') + t.replace(/\s+/g, ' ').slice(0, 70);
 }
@@ -226,7 +249,7 @@ function chatItemHtml(c) {
       ${chatAvatar(c.peer)}
       <span class="chat-item-c">
         <span class="chat-item-l"><b>${esc(c.peer.nome)}</b><span class="chat-flags">${chatFixada(c.id) ? `<span role="img" aria-label="Fixada">${ic('pin')}</span>` : ''}${chatSilenciada(c.id) ? `<span role="img" aria-label="Silenciada">${ic('mute')}</span>` : ''}</span>${c.ultima ? `<time datetime="${esc(c.ultima.criada_em)}">${esc(chatDataLista(c.ultima.criada_em))}</time>` : ''}</span>
-        <span class="chat-item-l"><span class="chat-prev ${c.naoLidas ? 'nl' : ''}">${esc(chatPreview(c.ultima))}</span>${nl}</span>
+        <span class="chat-item-l"><span class="chat-prev ${c.naoLidas ? 'nl' : ''} ${CHAT_DIG[c.id] ? 'dig' : ''}">${CHAT_DIG[c.id] ? 'digitando…' : esc(chatPreview(c.ultima))}</span>${nl}</span>
       </span>
     </a>`;
 }
@@ -312,17 +335,43 @@ function chatMsgHtml(m) {
     ? `<div class="bub-erro" role="alert"><span>${esc(m.erro || 'Não enviada.')}</span><span class="bub-erro-bt"><button type="button" onclick="chatReenviar('${esc(m.clientId)}')">${ic('retry')} Tentar de novo</button><button type="button" onclick="chatDescartar('${esc(m.clientId)}')">Descartar</button></span></div>`
     : '';
 
-  const estado = !m.minha ? '' : enviando ? ['clock', 'Enviando'] : falhou ? ['alert', 'Não enviada'] : m.lida ? ['checks', 'Lida'] : ['check', 'Enviada'];
-  const tick = estado ? `<span class="bub-tick" role="img" aria-label="${estado[1]}">${ic(estado[0])}</span>` : '';
+  /* apagada para os dois lados: só o aviso (o servidor já limpou o conteúdo) */
+  if (m.apagada) corpo = `<p class="bub-apagada">${ic('trash')}<i>${m.minha ? 'Você apagou esta mensagem' : 'Esta mensagem foi apagada'}</i></p>`;
+
+  const estado = !m.minha
+    ? ''
+    : enviando
+      ? ['clock', 'Enviando']
+      : falhou
+        ? ['alert', 'Não enviada']
+        : m.lida
+          ? ['checks', 'Lida']
+          : m.entregue
+            ? ['checks', 'Entregue']
+            : ['check', 'Enviada'];
+  const tick = estado ? `<span class="bub-tick ${m.lida ? 'lida' : ''}" role="img" aria-label="${estado[1]}">${ic(estado[0])}</span>` : '';
+
+  const tipoCls = m.apagada ? 'text' : String(m.tipo).toLowerCase();
+  const acoes = ChatBackend.recursos && chatConfirmada(m);
+  const maisBt = acoes
+    ? `<button type="button" class="bub-more" aria-haspopup="menu" aria-label="Ações da mensagem" tabindex="0">${ic('more')}</button>`
+    : '';
+  const encaminhada = m.encaminhada && !m.apagada ? `<span class="bub-enc">${ic('forward')} Encaminhada</span>` : '';
+  const editada = m.editada && !m.apagada ? '<span class="bub-ed">editada</span>' : '';
+  const fixada = m.fixada && !m.apagada ? `<span class="bub-pin" role="img" aria-label="Fixada">${ic('pin')}</span>` : '';
 
   return `
-    <div class="bub-w ${m.minha ? 'me' : ''}" id="m-${esc(m.id)}">
-      <div class="bub ${m.minha ? 'me' : ''} t-${esc(String(m.tipo).toLowerCase())} ${enviando ? 'env' : ''} ${falhou ? 'erro' : ''}">
+    <div class="bub-w ${m.minha ? 'me' : ''}" id="m-${esc(m.id)}" data-mid="${esc(m.id)}">
+      <div class="bub ${m.minha ? 'me' : ''} t-${esc(tipoCls)} ${enviando ? 'env' : ''} ${falhou ? 'erro' : ''}">
+        ${encaminhada}
+        ${m.apagada ? '' : chatCitacaoHtml(m)}
         ${corpo}
-        ${barra}
-        <span class="bub-meta"><time datetime="${esc(m.criada_em)}">${esc(chatHora(m.criada_em))}</time>${tick}</span>
+        ${m.apagada ? '' : barra}
+        <span class="bub-meta">${fixada}${editada}<time datetime="${esc(m.criada_em)}">${esc(chatHora(m.criada_em))}</time>${tick}</span>
+        ${m.apagada ? '' : chatReacoesHtml(m)}
         ${erro}
       </div>
+      ${maisBt}
     </div>`;
 }
 
@@ -345,16 +394,21 @@ const chatBloqueado = () => !ChatBackend.disponivel || !CHAT.online;
 function chatComposerHtml(id) {
   const off = ChatBackend.disponivel ? '' : 'disabled';
   const bloq = chatBloqueado() ? 'disabled' : '';
-  const rasc = CHAT_RASC[id] || '';
+  const editando = !!CHAT_EDIT && CHAT_EDIT.id == id;
+  const rasc = editando ? CHAT_EDIT.texto : CHAT_RASC[id] || '';
   const tem = !!rasc.trim();
+  const barra = chatBarraHtml(id);
   const perto = rasc.length >= CHAT_TEXTO_MAX * 0.9;
 
   return `
-    <form class="chat-comp" onsubmit="chatEnviar(event, '${esc(id)}')" autocomplete="off">
+    <form class="chat-comp ${editando ? 'editando' : ''}" onsubmit="chatEnviar(event, '${esc(id)}')" autocomplete="off">
       <input type="file" id="chatFile" hidden accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.txt" onchange="chatAnexar(this, '${esc(id)}')">
       <span class="chat-cnt ${rasc.length >= CHAT_TEXTO_MAX ? 'lim' : ''}" id="chatCnt" aria-live="polite" ${perto ? '' : 'hidden'}>${rasc.length}/${CHAT_TEXTO_MAX}</span>
+      <div class="chat-barra" id="chatBarra" ${barra ? '' : 'hidden'}>${barra}</div>
+      <div class="chat-emoji" id="chatEmoji" role="group" aria-label="Emojis" hidden>${CHAT_EMOJIS.map((e) => `<button type="button" onclick="chatEmojiInserir('${e}')" aria-label="${e}">${e}</button>`).join('')}</div>
       <div class="chat-comp-n">
         <button type="button" class="chat-ib" data-env aria-label="Anexar arquivo" onclick="$('#chatFile').click()" ${off} ${bloq}>${ic('clip')}</button>
+        <button type="button" class="chat-ib" id="chatEmojiBt" aria-label="Escolher emoji" aria-expanded="false" aria-controls="chatEmoji" onclick="chatEmojiAlternar()" ${off}>${ic('smile')}</button>
         <textarea id="chatTxt" class="in" rows="1" maxlength="${CHAT_TEXTO_MAX}" aria-label="Mensagem"
           placeholder="${ChatBackend.disponivel ? 'Escreva uma mensagem' : 'Mensagens em breve'}"
           oninput="chatDigitou(this, '${esc(id)}')" onkeydown="chatTecla(event, '${esc(id)}')" ${off}>${esc(rasc)}</textarea>
@@ -465,13 +519,11 @@ function chatThreadHtml(conv) {
   }
 
   const msgs = CHAT_MSGS[conv.id];
-  const rotulo = conv.peer.tipo == 'ONG' ? 'ONG' : 'Doador(a)';
-
   return `
     <header class="chat-th">
       <a class="chat-ib chat-voltar" href="#/chats" aria-label="Voltar para as conversas">${ic('back')}</a>
       ${chatAvatar(conv.peer, 40)}
-      <div class="chat-th-t"><h2>${esc(conv.peer.nome)}</h2><small>${rotulo}</small></div>
+      <div class="chat-th-t"><h2>${esc(conv.peer.nome)}</h2><small id="chatSub" class="chat-sub ${CHAT_DIG[conv.id] ? 'dig' : ''}">${esc(chatSubTexto(conv))}</small></div>
       <div class="chat-th-a">
         <button type="button" class="chat-ib" aria-label="Buscar nesta conversa" onclick="chatBcAbrir()">${ic('search')}</button>
         ${chatPrefBtn('fixadas', conv.id)}
@@ -480,6 +532,7 @@ function chatThreadHtml(conv) {
     </header>
     ${chatAvisoConexao()}
     ${chatPedidoHtml(conv)}
+    <div id="chatPins">${chatFixadasHtml(conv.id)}</div>
     <div class="chat-bc" id="chatBc" role="search" hidden>
       <input class="in" id="chatBcIn" type="search" placeholder="Buscar nesta conversa" aria-label="Buscar nesta conversa" oninput="chatBuscarConv(this.value)" onkeydown="chatBcTecla(event)">
       <span id="chatBcN" aria-live="polite"></span>
@@ -501,6 +554,8 @@ function chatThreadHtml(conv) {
 V.chats = (a) => {
   chatPararGravacao();
   chatPararAudio();
+  chatMenuFechar();
+  if (CHAT_EDIT && String(CHAT_EDIT.id) != String(a || '')) chatCancelarEdicao(true); /* trocou de conversa: devolve o rascunho */
   CHAT_BC = { q: '', ids: [], i: -1 };
   CHAT.novas = 0;
 
@@ -538,7 +593,10 @@ V.chats = (a) => {
        <div class="chat-lista">
          <div class="chat-lh">
            <h2>Mensagens</h2>
-           <button class="btn light sm" onclick="chatNovaConversa()" ${ChatBackend.disponivel ? '' : 'disabled title="Em breve"'}>${ic('plus')} Nova</button>
+           <span class="chat-lh-a">
+             ${ChatBackend.recursos ? `<button type="button" class="chat-ib" aria-label="Privacidade do chat" onclick="chatAbrirPrivacidade()">${ic('gear')}</button>` : ''}
+             <button class="btn light sm" onclick="chatNovaConversa()" ${ChatBackend.disponivel ? '' : 'disabled title="Em breve"'}>${ic('plus')} Nova</button>
+           </span>
          </div>
          <div class="chat-busca"><input class="in" id="chatBusca" type="search" placeholder="Buscar conversas" aria-label="Buscar conversas" value="${esc(CHAT.busca)}" oninput="chatBuscar(this.value)"></div>
          ${chatAvisoConexao()}
@@ -571,11 +629,12 @@ function chatAtualizarLista() {
 function chatPosRender(id) {
   chatAplicarConexao();
   chatAtualizarTitulo();
+  chatCarregarPresenca(id);
 
   const ta = $('#chatTxt');
   if (!id || !ta) return;
 
-  if (ta.value) chatDigitou(ta, id);
+  if (ta.value) chatDigitou(ta, id, false); /* restaurar rascunho não conta como "digitando" */
 
   /* no computador, já deixa o cursor na caixa; no celular não, para não abrir o teclado sozinho */
   const foco = document.activeElement;
@@ -620,8 +679,10 @@ function chatPodeEnviar() {
 
 /* ---- caixa de texto ---- */
 
-function chatDigitou(ta, id) {
-  chatRascSalvar(id, ta.value);
+function chatDigitou(ta, id, usuario = true) {
+  const editando = !!CHAT_EDIT && CHAT_EDIT.id == id;
+  if (editando) CHAT_EDIT.texto = ta.value; /* o rascunho de verdade fica guardado até terminar a edição */
+  else chatRascSalvar(id, ta.value);
   ta.style.height = 'auto';
   ta.style.height = Math.min(ta.scrollHeight, 120) + 'px';
 
@@ -639,9 +700,16 @@ function chatDigitou(ta, id) {
     c.textContent = `${n}/${CHAT_TEXTO_MAX}`;
     c.classList.toggle('lim', n >= CHAT_TEXTO_MAX);
   }
+
+  if (usuario && !editando) chatEmitirDigitando(id, tem);
 }
 
 function chatTecla(ev, id) {
+  if (ev.key == 'Escape') {
+    if (!$('#chatEmoji')?.hidden) chatEmojiFechar(true);
+    else if (CHAT_EDIT || CHAT_REPLY[id]) chatCancelarBarra();
+    return;
+  }
   if (ev.key == 'Enter' && !ev.shiftKey && !ev.isComposing) {
     ev.preventDefault();
     chatEnviar(ev, id);
@@ -652,6 +720,7 @@ function chatTecla(ev, id) {
 
 /* Mantém a conversa no fim enquanto a pessoa não rolou para cima (imagens e vídeos mudam a altura ao carregar). */
 function chatRolou(box) {
+  chatMenuFechar();
   const dist = box.scrollHeight - box.scrollTop - box.clientHeight;
   box.dataset.cola = dist < 80 ? '1' : '0';
   if (dist < 80) CHAT.novas = 0;
@@ -690,6 +759,7 @@ function chatIrFim() {
 function chatRedesenharMensagens(id, manterPosicao) {
   const box = $('#chatMsgs');
   if (!box || window.OPEN != id) return;
+  chatMenuFechar();
 
   const h = box.scrollHeight;
   const t = box.scrollTop;
@@ -880,6 +950,10 @@ function chatNovaTemp(payload) {
     nome: payload.nome || '',
     tamanho: payload.tamanho || 0,
     lida: false,
+    entregue: false,
+    resposta: payload._reply || null,
+    reacoes: [],
+    encaminhada: !!payload.encaminhada,
     criada_em: new Date().toISOString(),
     minha: true,
     status: 'enviando',
@@ -898,6 +972,13 @@ function chatProgressoEnvio(m, p) {
 
 async function chatEnviarMsg(id, payload, tmp) {
   const conv = chatConv(id);
+
+  /* há uma resposta preparada: vale para texto, anexo ou áudio */
+  if (!tmp && CHAT_REPLY[id] && !payload.replyToId) {
+    Object.assign(payload, chatPayloadResposta(CHAT_REPLY[id]));
+    delete CHAT_REPLY[id];
+    chatBarraAtualizar();
+  }
 
   if (!tmp) {
     tmp = chatNovaTemp(payload);
@@ -974,9 +1055,12 @@ async function chatEnviar(ev, id) {
   ev.preventDefault?.();
   if (!chatPodeEnviar()) return;
 
+  if (CHAT_EDIT && CHAT_EDIT.id == id) return chatSalvarEdicao(id);
+
   const ta = $('#chatTxt');
   const t = (ta?.value || '').trim();
   if (!t) return;
+  chatEmojiFechar();
 
   /* limpa a caixa já: se o envio falhar, a mensagem fica na conversa com "Tentar de novo" */
   if (ta) {
@@ -1476,7 +1560,18 @@ function chatReceber(ev) {
     return;
   }
 
+  /* entrega, "digitando", reações, edição, exclusão, fixadas, presença */
+  if (ev.evento) {
+    chatReceberExtra(ev);
+    return;
+  }
+
   if (ev.reconectou) {
+    /* o que eu sabia de online / digitando pode estar velho depois de ficar fora */
+    Object.keys(CHAT_PRES).forEach((k) => delete CHAT_PRES[k]);
+    CHAT_PRES_TENTOU.clear();
+    Object.keys(CHAT_DIG).forEach((k) => chatDigitandoDefinir(k, false));
+    if (window.OPEN && rotaAtual() == 'chats') chatCarregarPresenca(window.OPEN);
     chatRecarregarLista();
     /* mensagens da conversa aberta que chegaram enquanto estava fora */
     const id = window.OPEN;
@@ -1499,7 +1594,7 @@ function chatReceber(ev) {
     const lista = CHAT_MSGS[ev.peerId];
     if (!lista) return;
     lista.forEach((x) => {
-      if (x.minha && !x.status) x.lida = true;
+      if (x.minha && !x.status) x.lida = x.entregue = true;
     });
     if (aberta(ev.peerId)) chatRedesenharMensagens(ev.peerId);
     return;
@@ -1515,6 +1610,7 @@ function chatReceber(ev) {
   }
 
   conv.ultima = msg;
+  if (!msg.minha) chatDigitandoDefinir(peerId, false); /* mandou a mensagem: deixou de "estar digitando" */
 
   const lista = CHAT_MSGS[peerId];
   if (lista && !lista.some((x) => x.id == msg.id)) {
@@ -1552,6 +1648,8 @@ addEventListener('hashchange', () => {
   if (rotaAtual() != 'chats') {
     chatPararAudio();
     chatPararGravacao();
+    chatEmitirDigitando(CHAT_TYPING.conv, false);
+    chatMenuFechar();
   }
 });
 
@@ -1566,6 +1664,819 @@ addEventListener('online', () => {
 /* o app troca o título a cada tela: reaplica o "(n)" */
 const chatTitulo = document.querySelector('title');
 if (chatTitulo) new MutationObserver(chatAtualizarTitulo).observe(chatTitulo, { childList: true, characterData: true, subtree: true });
+
+/* =====================================================================
+   Responder, reagir, editar, apagar, fixar, encaminhar, copiar, emoji,
+   "digitando…" e online / visto por último.
+   Tudo isso só existe na sessão real (ChatBackend.recursos); no demo os controles ficam escondidos.
+   ===================================================================== */
+
+const chatMeu = () => (typeof chatMeuId == 'function' ? chatMeuId() : null);
+const chatMsgPorId = (mid, conv) => (CHAT_MSGS[conv ?? window.OPEN] || []).find((x) => String(x.id) == String(mid));
+const chatConfirmada = (m) => !!m && !m.status && !String(m.id).startsWith('tmp-');
+const chatIdadeMin = (m) => (Date.now() - new Date(m.criada_em).getTime()) / 60000;
+const chatPodeEditar = (m) => m.minha && m.tipo == 'TEXT' && !m.apagada && chatConfirmada(m) && chatIdadeMin(m) <= CHAT_EDITAR_MIN;
+const chatPodeApagarTodos = (m) => m.minha && !m.apagada && chatConfirmada(m) && chatIdadeMin(m) <= CHAT_APAGAR_TODOS_H * 60;
+
+/* texto curto de uma mensagem (citação, barra de resposta, fixadas) */
+function chatRotuloMsg(m) {
+  if (!m) return '';
+  if (m.apagada) return 'Mensagem apagada';
+  const t = {
+    IMAGE: m.texto || 'Foto',
+    VIDEO: 'Vídeo',
+    AUDIO: 'Áudio',
+    FILE: chatNomeArquivo(m),
+    POST_SHARE: 'Publicação',
+    PROFILE_SHARE: 'Perfil',
+    MOMENT_REPLY: m.texto || 'Resposta a momento',
+  }[m.tipo];
+  return String(t ?? m.texto ?? '').replace(/\s+/g, ' ').slice(0, 90);
+}
+
+const chatNomeDe = (autorId, convId) => (autorId == chatMeu() ? 'Você' : chatConv(convId ?? window.OPEN)?.peer.nome || 'Contato');
+
+/* ---------- citação (mensagem respondida) dentro do balão ---------- */
+
+function chatCitacaoHtml(m) {
+  const r = m.resposta;
+  if (!r) return '';
+  const rot = chatRotuloMsg(r);
+  return `<button type="button" class="bub-quote ${r.apagada ? 'ap' : ''}" onclick="chatIrParaMsg('${esc(r.id)}')" aria-label="Ir para a mensagem respondida">
+      <b>${esc(chatNomeDe(r.autorId))}</b><span>${esc(rot)}</span>
+    </button>`;
+}
+
+/* ---------- reações sob o balão ---------- */
+
+function chatReacoesHtml(m) {
+  if (!m.reacoes?.length) return '';
+  const meu = chatMeu();
+  const grupos = new Map();
+  m.reacoes.forEach((x) => {
+    const g = grupos.get(x.emoji) || { n: 0, eu: false };
+    g.n++;
+    if (x.userId == meu) g.eu = true;
+    grupos.set(x.emoji, g);
+  });
+
+  const chips = [...grupos]
+    .map(
+      ([e, g]) => `<button type="button" class="bub-re ${g.eu ? 'eu' : ''}" onclick="chatReagir('${esc(m.id)}', '${e}')"
+        aria-label="${e} ${g.n} ${g.n == 1 ? 'reação' : 'reações'}${g.eu ? ', sua reação (toque para remover)' : ''}">${e}${g.n > 1 ? `<small>${g.n}</small>` : ''}</button>`
+    )
+    .join('');
+  return `<div class="bub-reacts" role="group" aria-label="Reações">${chips}</div>`;
+}
+
+/* ---------- menu de ações da mensagem ---------- */
+
+function chatMenuAbrir(mid, origem) {
+  chatMenuFechar();
+  const m = chatMsgPorId(mid);
+  const cmw = document.querySelector('.cm-w');
+  const bub = document.getElementById('m-' + mid)?.querySelector('.bub');
+  if (!m || !cmw || !bub || !chatConfirmada(m) || !ChatBackend.recursos) return;
+
+  const item = (acao, icone, rotulo, perigo) =>
+    `<button type="button" role="menuitem" class="chat-menu-i ${perigo ? 'perigo' : ''}" onclick="chatMenuAcao('${acao}')">${ic(icone)}<span>${rotulo}</span></button>`;
+
+  const reagir = m.apagada
+    ? ''
+    : `<div class="chat-menu-re" role="group" aria-label="Reagir">${CHAT_REACOES.map((e) => {
+        const eu = (m.reacoes || []).some((x) => x.userId == chatMeu() && x.emoji == e);
+        return `<button type="button" role="menuitem" class="${eu ? 'eu' : ''}" aria-label="Reagir com ${e}${eu ? ' (sua reação)' : ''}" onclick="chatReagir('${esc(m.id)}', '${e}')">${e}</button>`;
+      }).join('')}</div>`;
+
+  const itens = m.apagada
+    ? item('apagar', 'trash', 'Apagar para mim', true)
+    : [
+        item('responder', 'reply', 'Responder'),
+        m.texto ? item('copiar', 'copy', 'Copiar texto') : '',
+        m.tipo != 'MOMENT_REPLY' ? item('encaminhar', 'forward', 'Encaminhar') : '',
+        item('fixar', 'pin', m.fixada ? 'Desafixar' : 'Fixar'),
+        chatPodeEditar(m) ? item('editar', 'edit', 'Editar') : '',
+        item('apagar', 'trash', 'Apagar', true),
+      ].join('');
+
+  const el = document.createElement('div');
+  el.id = 'chatMenu';
+  el.className = 'chat-menu';
+  el.setAttribute('role', 'menu');
+  el.setAttribute('aria-label', 'Ações da mensagem');
+  el.innerHTML = `${reagir}<div class="chat-menu-l">${itens}</div>`;
+  cmw.appendChild(el);
+
+  CHAT_MENU = { id: String(m.id), origem: origem || bub.parentElement.querySelector('.bub-more') };
+
+  /* abaixo da mensagem; se não couber, acima; sempre dentro da área da conversa */
+  const rc = cmw.getBoundingClientRect();
+  const rb = bub.getBoundingClientRect();
+  const h = el.offsetHeight;
+  const w = el.offsetWidth;
+  let top = rb.bottom - rc.top + 6;
+  if (top + h > rc.height - 8) top = Math.max(8, rb.top - rc.top - h - 6);
+  let left = m.minha ? rb.right - rc.left - w : rb.left - rc.left;
+  left = Math.max(8, Math.min(left, rc.width - w - 8));
+  el.style.top = top + 'px';
+  el.style.left = left + 'px';
+
+  bub.classList.add('sel');
+  el.querySelector('button')?.focus({ preventScroll: true });
+}
+
+function chatMenuFechar(devolverFoco) {
+  document.getElementById('chatMenu')?.remove();
+  document.querySelectorAll('.bub.sel').forEach((b) => b.classList.remove('sel'));
+  const origem = CHAT_MENU?.origem;
+  CHAT_MENU = null;
+  if (devolverFoco && origem?.isConnected) origem.focus();
+}
+
+function chatMenuAcao(acao) {
+  const mid = CHAT_MENU?.id;
+  if (mid == null) return;
+  chatMenuFechar();
+  ({
+    responder: chatResponder,
+    copiar: chatCopiar,
+    encaminhar: chatEncaminhar,
+    fixar: chatFixarMsg,
+    editar: chatEditar,
+    apagar: chatApagar,
+  })[acao]?.(mid);
+}
+
+/* abrir o menu: botão "⋯", botão direito (computador) e toque longo (celular) */
+document.addEventListener('click', (ev) => {
+  const mais = ev.target.closest?.('.bub-more');
+  if (mais) {
+    ev.preventDefault();
+    const mid = mais.closest('.bub-w')?.dataset.mid;
+    if (CHAT_MENU && CHAT_MENU.id == mid) chatMenuFechar(true);
+    else chatMenuAbrir(mid, mais);
+    return;
+  }
+  if (CHAT_ENGOLIR) {
+    CHAT_ENGOLIR = false;
+    return;
+  }
+  if (CHAT_MENU && !ev.target.closest('#chatMenu')) chatMenuFechar();
+  if (!$('#chatEmoji')?.hidden && !ev.target.closest('#chatEmoji, #chatEmojiBt')) chatEmojiFechar();
+});
+
+document.addEventListener('contextmenu', (ev) => {
+  const w = ev.target.closest?.('#chatMsgs .bub-w[data-mid]');
+  if (!w || !ChatBackend.recursos || ev.target.closest('a, video, audio')) return;
+  ev.preventDefault();
+  chatMenuAbrir(w.dataset.mid);
+});
+
+document.addEventListener(
+  'touchstart',
+  (ev) => {
+    const w = ev.target.closest?.('#chatMsgs .bub-w[data-mid]');
+    if (!w || !ChatBackend.recursos || ev.target.closest('a, video, audio, button, input')) return;
+    const t = ev.touches[0];
+    clearTimeout(CHAT_LP?.timer);
+    CHAT_LP = {
+      x: t.clientX,
+      y: t.clientY,
+      timer: setTimeout(() => {
+        CHAT_LP = null;
+        CHAT_ENGOLIR = true;
+        setTimeout(() => (CHAT_ENGOLIR = false), 700); /* se o clique nunca vier, não fica "engolindo" o próximo */
+        chatMenuAbrir(w.dataset.mid);
+      }, 450),
+    };
+  },
+  { passive: true }
+);
+document.addEventListener(
+  'touchmove',
+  (ev) => {
+    if (!CHAT_LP) return;
+    const t = ev.touches[0];
+    if (Math.hypot(t.clientX - CHAT_LP.x, t.clientY - CHAT_LP.y) > 10) {
+      clearTimeout(CHAT_LP.timer);
+      CHAT_LP = null;
+    }
+  },
+  { passive: true }
+);
+['touchend', 'touchcancel'].forEach((n) =>
+  document.addEventListener(
+    n,
+    () => {
+      if (!CHAT_LP) return;
+      clearTimeout(CHAT_LP.timer);
+      CHAT_LP = null;
+    },
+    { passive: true }
+  )
+);
+
+/* teclado no menu: setas / Home / End / Tab percorrem os itens; Esc fecha e devolve o foco */
+document.addEventListener('keydown', (ev) => {
+  if (!CHAT_MENU) return;
+  const bts = [...document.querySelectorAll('#chatMenu button')];
+  if (!bts.length) return;
+  const i = bts.indexOf(document.activeElement);
+  const ir = (n) => {
+    ev.preventDefault();
+    bts[(n + bts.length) % bts.length].focus();
+  };
+
+  if (ev.key == 'Escape') {
+    ev.preventDefault();
+    chatMenuFechar(true);
+  } else if (ev.key == 'ArrowDown' || ev.key == 'ArrowRight') ir(i + 1);
+  else if (ev.key == 'ArrowUp' || ev.key == 'ArrowLeft') ir(i - 1);
+  else if (ev.key == 'Home') ir(0);
+  else if (ev.key == 'End') ir(bts.length - 1);
+  else if (ev.key == 'Tab') ir(i + (ev.shiftKey ? -1 : 1));
+});
+
+/* ---------- ir até uma mensagem (citação / fixada) ---------- */
+
+function chatIrParaMsg(mid) {
+  const id = window.OPEN;
+  const msgs = CHAT_MSGS[id] || [];
+  const idx = msgs.findIndex((x) => String(x.id) == String(mid));
+  if (idx < 0) {
+    toast('Essa mensagem não está mais disponível nesta conversa.');
+    return;
+  }
+
+  /* mensagem antiga, fora da janela exibida: amplia até ela */
+  if (msgs.length - idx > (CHAT_JAN[id] || CHAT_JAN_PASSO)) {
+    CHAT_JAN[id] = msgs.length - idx + 10;
+    chatRedesenharMensagens(id, true);
+  }
+
+  const box = $('#chatMsgs');
+  if (box) box.dataset.cola = '0';
+  const el = document.getElementById('m-' + mid);
+  const b = el?.querySelector('.bub');
+  if (!b) return;
+
+  el.scrollIntoView({ block: 'center' });
+  b.classList.remove('achado');
+  void b.offsetWidth; /* reinicia o destaque se já estava marcado */
+  b.classList.add('achado');
+  setTimeout(() => b.classList.remove('achado'), 1800);
+}
+
+/* ---------- responder ---------- */
+
+const chatRespostaDe = (m) => ({
+  id: m.id,
+  autorId: m.minha ? chatMeu() : window.OPEN,
+  texto: m.texto || '',
+  tipo: m.tipo,
+  nome: m.nome || '',
+  apagada: false,
+});
+const chatPayloadResposta = (m) => ({ replyToId: m.id, _reply: chatRespostaDe(m) });
+
+function chatBarraHtml(id) {
+  if (CHAT_EDIT && CHAT_EDIT.id == id) {
+    return `<div class="chat-barra-c"><span class="chat-barra-i">${ic('edit')}</span>
+      <span class="chat-barra-t"><b>Editando mensagem</b><small>${esc(chatRotuloMsg(CHAT_EDIT.msg))}</small></span>
+      <button type="button" class="chat-ib" aria-label="Cancelar edição" onclick="chatCancelarBarra()">${ic('x')}</button></div>`;
+  }
+  const r = CHAT_REPLY[id];
+  if (!r) return '';
+  return `<div class="chat-barra-c"><span class="chat-barra-i">${ic('reply')}</span>
+    <span class="chat-barra-t"><b>Respondendo a ${esc(r.minha ? 'você mesmo' : chatNomeDe(chatConv(id)?.id, id))}</b><small>${esc(chatRotuloMsg(r))}</small></span>
+    <button type="button" class="chat-ib" aria-label="Cancelar resposta" onclick="chatCancelarBarra()">${ic('x')}</button></div>`;
+}
+
+function chatBarraAtualizar() {
+  const id = window.OPEN;
+  const b = $('#chatBarra');
+  if (!b) return;
+  const html = chatBarraHtml(id);
+  b.innerHTML = html;
+  b.hidden = !html;
+  document.querySelector('.chat-comp')?.classList.toggle('editando', !!CHAT_EDIT && CHAT_EDIT.id == id);
+}
+
+function chatResponder(mid) {
+  const m = chatMsgPorId(mid);
+  if (!chatConfirmada(m) || m.apagada) return;
+  if (CHAT_EDIT) chatCancelarEdicao();
+  CHAT_REPLY[window.OPEN] = m;
+  chatBarraAtualizar();
+  $('#chatTxt')?.focus();
+}
+
+function chatCancelarBarra() {
+  if (CHAT_EDIT) chatCancelarEdicao();
+  else delete CHAT_REPLY[window.OPEN];
+  chatBarraAtualizar();
+  $('#chatTxt')?.focus();
+}
+
+/* ---------- editar ---------- */
+
+function chatEditar(mid) {
+  const m = chatMsgPorId(mid);
+  const id = window.OPEN;
+  const ta = $('#chatTxt');
+  if (!m || !ta) return;
+  if (!chatPodeEditar(m)) {
+    toast(`Só dá para editar até ${CHAT_EDITAR_MIN} minutos depois de enviar.`);
+    return;
+  }
+
+  delete CHAT_REPLY[id];
+  CHAT_EDIT = { id, msg: m, texto: m.texto, rascunho: CHAT_EDIT ? CHAT_EDIT.rascunho : ta.value };
+  ta.value = m.texto;
+  chatDigitou(ta, id, false);
+  chatBarraAtualizar();
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+
+/* sai da edição devolvendo o rascunho que a pessoa tinha antes */
+function chatCancelarEdicao(silencioso) {
+  const e = CHAT_EDIT;
+  if (!e) return;
+  CHAT_EDIT = null;
+  chatRascSalvar(e.id, e.rascunho || '');
+
+  const ta = $('#chatTxt');
+  if (ta && window.OPEN == e.id) {
+    ta.value = e.rascunho || '';
+    if (!silencioso) {
+      chatDigitou(ta, e.id, false);
+      chatBarraAtualizar();
+    }
+  }
+}
+
+async function chatSalvarEdicao(id) {
+  const e = CHAT_EDIT;
+  const ta = $('#chatTxt');
+  if (!e || !ta) return;
+
+  const t = ta.value.trim();
+  if (!t) {
+    toast('A mensagem não pode ficar vazia.');
+    return;
+  }
+  if (t == e.msg.texto) return chatCancelarBarra();
+
+  try {
+    const nova = await ChatBackend.editar(id, e.msg.id, t);
+    chatAplicarEdicao(id, e.msg.id, nova.texto);
+    chatCancelarEdicao();
+  } catch (err) {
+    toast(err.message || 'Não foi possível editar a mensagem.');
+  }
+}
+
+function chatAplicarEdicao(peerId, mid, texto) {
+  const lista = CHAT_MSGS[peerId] || [];
+  const aberta = rotaAtual() == 'chats' && window.OPEN == peerId;
+
+  lista.forEach((x) => {
+    if (String(x.id) == String(mid)) {
+      x.texto = texto;
+      x.editada = true;
+      if (aberta) chatRefazerMsg(x);
+    } else if (x.resposta && String(x.resposta.id) == String(mid)) {
+      x.resposta.texto = texto; /* quem citou vê o texto novo */
+      if (aberta) chatRefazerMsg(x);
+    }
+  });
+
+  const conv = chatConv(peerId);
+  if (conv?.ultima && String(conv.ultima.id) == String(mid)) conv.ultima = { ...conv.ultima, texto, editada: true };
+  if (rotaAtual() == 'chats') chatAtualizarLista();
+  if (aberta) chatAtualizarFixadas();
+}
+
+/* ---------- apagar ---------- */
+
+function chatApagar(mid) {
+  const m = chatMsgPorId(mid);
+  if (!m) return;
+  const todos = chatPodeApagarTodos(m);
+  const q = `'${esc(m.id)}'`;
+
+  openModal(
+    `<h3>Apagar mensagem?</h3>
+     <p class="chat-apagar-p">${todos ? 'Apagar para todos remove a mensagem para você e para a outra pessoa.' : m.minha ? 'O prazo de 48 horas para apagar para todos passou. Você ainda pode apagá-la só para você.' : 'A mensagem some só para você. A outra pessoa continua vendo.'}</p>
+     <div class="chat-apagar">
+       ${todos ? `<button type="button" class="btn" onclick="chatApagarConfirmar(${q}, 'todos', this)">Apagar para todos</button>` : ''}
+       <button type="button" class="btn light" onclick="chatApagarConfirmar(${q}, 'mim', this)">Apagar para mim</button>
+       <button type="button" class="btn ghost" onclick="closeModal()">Cancelar</button>
+     </div>`,
+    'Apagar mensagem'
+  );
+}
+
+async function chatApagarConfirmar(mid, escopo, btn) {
+  const id = window.OPEN;
+  const real = chatMsgPorId(mid)?.id ?? mid; /* o id vem como texto do onclick: manda o da mensagem (número) */
+  if (btn) btn.disabled = true;
+  try {
+    await ChatBackend.apagar(id, real, escopo);
+    closeModal();
+    if (escopo == 'todos') chatAplicarApagada(id, mid);
+    else chatRemoverLocal(id, mid);
+  } catch (e) {
+    if (btn) btn.disabled = false;
+    toast(e.message || 'Não foi possível apagar a mensagem.');
+  }
+}
+
+/* "para todos": a mensagem fica na conversa, só com o aviso */
+function chatAplicarApagada(peerId, mid) {
+  const lista = CHAT_MSGS[peerId] || [];
+  const aberta = rotaAtual() == 'chats' && window.OPEN == peerId;
+
+  lista.forEach((x) => {
+    if (String(x.id) == String(mid)) {
+      Object.assign(x, { apagada: true, texto: '', midia_url: '', nome: '', tamanho: 0, audio_segundos: 0, reacoes: [], fixada: false, sharedPostId: null, sharedProfileId: null, momentId: null });
+      if (aberta) chatRefazerMsg(x);
+    } else if (x.resposta && String(x.resposta.id) == String(mid)) {
+      Object.assign(x.resposta, { apagada: true, texto: '', nome: '' }); /* não vaza o conteúdo na citação */
+      if (aberta) chatRefazerMsg(x);
+    }
+  });
+
+  if (CHAT_REPLY[peerId] && String(CHAT_REPLY[peerId].id) == String(mid)) {
+    delete CHAT_REPLY[peerId];
+    chatBarraAtualizar();
+  }
+  if (CHAT_EDIT && String(CHAT_EDIT.msg.id) == String(mid)) chatCancelarEdicao();
+
+  const conv = chatConv(peerId);
+  if (conv?.ultima && String(conv.ultima.id) == String(mid)) conv.ultima = { ...conv.ultima, apagada: true, texto: '' };
+  if (rotaAtual() == 'chats') chatAtualizarLista();
+  if (aberta) chatAtualizarFixadas();
+}
+
+/* "para mim": some da minha tela */
+function chatRemoverLocal(peerId, mid) {
+  const lista = CHAT_MSGS[peerId];
+  if (lista) {
+    const i = lista.findIndex((x) => String(x.id) == String(mid));
+    if (i >= 0) lista.splice(i, 1);
+    chatRedesenharMensagens(peerId, true);
+  }
+  const conv = chatConv(peerId);
+  if (conv && lista) conv.ultima = lista[lista.length - 1] || null;
+  if (rotaAtual() == 'chats') chatAtualizarLista();
+  chatAtualizarFixadas();
+}
+
+/* ---------- reagir ---------- */
+
+async function chatReagir(mid, emoji) {
+  chatMenuFechar();
+  const m = chatMsgPorId(mid);
+  if (!chatConfirmada(m) || m.apagada || !chatPodeEnviar()) return;
+  try {
+    m.reacoes = await ChatBackend.reagir(window.OPEN, m.id, emoji);
+    chatRefazerMsg(m);
+  } catch (e) {
+    toast(e.message || 'Não foi possível reagir.');
+  }
+}
+
+/* ---------- copiar ---------- */
+
+async function chatCopiar(mid) {
+  const m = chatMsgPorId(mid);
+  if (!m?.texto) return;
+  try {
+    await navigator.clipboard.writeText(m.texto);
+    toast('Texto copiado.');
+  } catch {
+    /* navegador sem permissão de área de transferência: caminho antigo */
+    const ta = document.createElement('textarea');
+    ta.value = m.texto;
+    ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      toast('Texto copiado.');
+    } catch {
+      toast('Não foi possível copiar.');
+    }
+    ta.remove();
+  }
+}
+
+/* ---------- encaminhar ---------- */
+
+function chatEncaminhar(mid) {
+  const m = chatMsgPorId(mid);
+  if (!chatConfirmada(m) || m.apagada || m.tipo == 'MOMENT_REPLY') {
+    toast('Esta mensagem não pode ser encaminhada.');
+    return;
+  }
+  CHAT_ENC = { conv: window.OPEN, id: m.id };
+
+  const lista = (CHATS || [])
+    .map(
+      (c) => `<button class="chat-pick" type="button" onclick="chatEncaminharPara('${esc(c.id)}', this)">
+        ${chatAvatar(c.peer, 36)}<span>${esc(c.peer.nome)}</span></button>`
+    )
+    .join('');
+
+  openModal(
+    `<h3>Encaminhar para…</h3>
+     <div class="chat-pick-lista">${lista || '<p style="color:var(--mut)">Você ainda não tem outras conversas.</p>'}</div>`,
+    'Encaminhar mensagem'
+  );
+}
+
+async function chatEncaminharPara(destId, btn) {
+  const o = CHAT_ENC;
+  const m = o && chatMsgPorId(o.id, o.conv);
+  if (!m || !chatPodeEnviar()) return;
+  if (btn) btn.disabled = true;
+
+  try {
+    const novo = await ChatBackend.enviar(destId, {
+      tipo: m.tipo,
+      texto: m.texto,
+      midiaUrl: m.midia_url,
+      nome: m.nome,
+      tamanho: m.tamanho,
+      audioSegundos: m.audio_segundos,
+      sharedPostId: m.sharedPostId,
+      sharedProfileType: m.sharedProfileType,
+      sharedProfileId: m.sharedProfileId,
+      encaminhada: true,
+    });
+    closeModal();
+    toast('Mensagem encaminhada.');
+    chatInserirEnviada(destId, novo);
+  } catch (e) {
+    if (btn) btn.disabled = false;
+    toast(e.message || 'Não foi possível encaminhar.');
+  }
+}
+
+/* uma mensagem que eu mandei por fora do fluxo normal (o eco do servidor é absorvido no envio) */
+function chatInserirEnviada(peerId, msg) {
+  const lista = CHAT_MSGS[peerId];
+  if (lista && !lista.some((x) => x.id == msg.id)) {
+    lista.push(msg);
+    if (rotaAtual() == 'chats' && window.OPEN == peerId) chatAcrescentar(peerId, msg);
+  }
+  const conv = chatConv(peerId);
+  if (conv) conv.ultima = msg;
+  if (rotaAtual() == 'chats') chatAtualizarLista();
+}
+
+/* ---------- fixar ---------- */
+
+async function chatFixarMsg(mid) {
+  const m = chatMsgPorId(mid);
+  if (!chatConfirmada(m) || m.apagada || !chatPodeEnviar()) return;
+  try {
+    m.fixada = await ChatBackend.fixar(window.OPEN, m.id, !m.fixada);
+    chatRefazerMsg(m);
+    chatAtualizarFixadas();
+    toast(m.fixada ? 'Mensagem fixada.' : 'Mensagem desafixada.');
+  } catch (e) {
+    toast(e.message || 'Não foi possível fixar a mensagem.');
+  }
+}
+
+const chatListaFixadas = (id) => (CHAT_MSGS[id] || []).filter((m) => m.fixada && !m.apagada);
+
+function chatFixadasHtml(id) {
+  const lista = chatListaFixadas(id);
+  if (!lista.length) return '';
+  const i = Math.min(CHAT_PIN_I[id] ?? lista.length - 1, lista.length - 1);
+  const m = lista[i];
+  return `<button type="button" class="chat-pin" onclick="chatIrParaFixada('${esc(id)}')" aria-label="Mensagem fixada${lista.length > 1 ? ` ${i + 1} de ${lista.length}` : ''}: ${esc(chatRotuloMsg(m))}. Toque para ir até ela.">
+      ${ic('pin')}<span><b>Mensagem fixada${lista.length > 1 ? ` · ${i + 1} de ${lista.length}` : ''}</b><small>${esc(chatRotuloMsg(m))}</small></span>
+    </button>`;
+}
+
+function chatAtualizarFixadas() {
+  const e = $('#chatPins');
+  if (e && window.OPEN) e.innerHTML = chatFixadasHtml(window.OPEN);
+}
+
+/* vai até a fixada mostrada e, no próximo toque, mostra a seguinte */
+function chatIrParaFixada(id) {
+  const lista = chatListaFixadas(id);
+  if (!lista.length) return;
+  const i = Math.min(CHAT_PIN_I[id] ?? lista.length - 1, lista.length - 1);
+  chatIrParaMsg(lista[i].id);
+  CHAT_PIN_I[id] = (i - 1 + lista.length) % lista.length;
+  chatAtualizarFixadas();
+}
+
+/* ---------- emoji na caixa de texto ---------- */
+
+function chatEmojiAlternar() {
+  const p = $('#chatEmoji');
+  if (!p) return;
+  if (p.hidden) {
+    p.hidden = false;
+    $('#chatEmojiBt')?.setAttribute('aria-expanded', 'true');
+  } else chatEmojiFechar(true);
+}
+
+function chatEmojiFechar(devolverFoco) {
+  const p = $('#chatEmoji');
+  if (!p || p.hidden) return;
+  p.hidden = true;
+  $('#chatEmojiBt')?.setAttribute('aria-expanded', 'false');
+  if (devolverFoco) $('#chatEmojiBt')?.focus();
+}
+
+function chatEmojiInserir(e) {
+  const ta = $('#chatTxt');
+  if (!ta || ta.disabled) return;
+  if (ta.value.length + e.length > CHAT_TEXTO_MAX) return;
+
+  const ini = ta.selectionStart ?? ta.value.length;
+  const fim = ta.selectionEnd ?? ta.value.length;
+  ta.value = ta.value.slice(0, ini) + e + ta.value.slice(fim);
+  ta.setSelectionRange(ini + e.length, ini + e.length);
+  chatDigitou(ta, window.OPEN);
+  ta.focus();
+}
+
+/* ---------- "digitando…" ---------- */
+
+/* o que EU estou fazendo: avisa o outro lado ao começar e a cada ~2,5 s; para depois de 3,5 s sem digitar */
+function chatEmitirDigitando(id, ligar) {
+  if (!ChatBackend.recursos || id == null) return;
+  const T = CHAT_TYPING;
+  clearTimeout(T.t);
+
+  if (ligar) {
+    if (!T.ativo || T.conv != id || Date.now() - T.ultimo > 2500) {
+      if (T.ativo && T.conv != id) ChatBackend.digitando(T.conv, false);
+      ChatBackend.digitando(id, true);
+      T.ultimo = Date.now();
+      T.ativo = true;
+      T.conv = id;
+    }
+    T.t = setTimeout(() => chatEmitirDigitando(id, false), 3500);
+  } else if (T.ativo) {
+    ChatBackend.digitando(T.conv, false);
+    T.ativo = false;
+  }
+}
+
+/* o que o OUTRO está fazendo: some sozinho após 5 s sem novo sinal */
+function chatDigitandoDefinir(peerId, ligado) {
+  clearTimeout(CHAT_DIG[peerId]?.t);
+  const antes = !!CHAT_DIG[peerId];
+
+  if (ligado) CHAT_DIG[peerId] = { t: setTimeout(() => chatDigitandoDefinir(peerId, false), 5000) };
+  else delete CHAT_DIG[peerId];
+
+  if (antes == !!ligado) return;
+  if (window.OPEN == peerId) chatAtualizarSub();
+  if (rotaAtual() == 'chats') chatAtualizarLista();
+}
+
+/* ---------- online / visto por último ---------- */
+
+function chatVistoTexto(iso) {
+  const rot = chatRotuloDia(iso);
+  const hora = chatHora(iso);
+  return rot == 'Hoje' ? `hoje às ${hora}` : rot == 'Ontem' ? `ontem às ${hora}` : `${rot} às ${hora}`;
+}
+
+function chatSubTexto(conv) {
+  if (CHAT_DIG[conv.id]) return 'digitando…';
+  const rotulo = conv.peer.tipo == 'ONG' ? 'ONG' : 'Doador(a)';
+  const p = CHAT_PRES[conv.id];
+  if (!p || p.oculto) return rotulo;
+  if (p.online) return `${rotulo} · online`;
+  return p.lastSeen ? `${rotulo} · visto por último ${chatVistoTexto(p.lastSeen)}` : rotulo;
+}
+
+function chatAtualizarSub() {
+  const conv = window.OPEN ? chatConv(window.OPEN) : null;
+  const e = $('#chatSub');
+  if (!conv || !e) return;
+  const p = CHAT_PRES[conv.id];
+  const dig = !!CHAT_DIG[conv.id];
+  e.textContent = chatSubTexto(conv);
+  e.classList.toggle('dig', dig);
+  e.classList.toggle('on', !dig && !!p?.online && !p.oculto);
+}
+
+function chatCarregarPresenca(id) {
+  if (!id || !ChatBackend.recursos || CHAT_PRES[id] !== undefined || CHAT_PRES_TENTOU.has(id)) return;
+  CHAT_PRES_TENTOU.add(id);
+  ChatBackend.presenca(id).then((p) => {
+    if (!p) return;
+    CHAT_PRES[id] = p;
+    if (window.OPEN == id) chatAtualizarSub();
+  });
+}
+
+/* ---------- privacidade da presença ---------- */
+
+async function chatAbrirPrivacidade() {
+  let oculto;
+  try {
+    oculto = await ChatBackend.privacidade();
+  } catch (e) {
+    toast('Não foi possível carregar a configuração.');
+    return;
+  }
+
+  openModal(
+    `<h3>Privacidade do chat</h3>
+     <label class="chat-sw">
+       <input type="checkbox" id="chatPrivMostrar" ${oculto ? '' : 'checked'} onchange="chatSalvarPrivacidade(this)">
+       <span><b>Mostrar quando estou online</b><small>Inclui o “visto por último”. Se você desativar, também deixa de ver o status das outras pessoas.</small></span>
+     </label>`,
+    'Privacidade do chat'
+  );
+}
+
+async function chatSalvarPrivacidade(cb) {
+  const mostrar = cb.checked;
+  cb.disabled = true;
+  try {
+    await ChatBackend.definirPrivacidade(!mostrar);
+    /* o que eu sabia dos outros deixa de valer (ou precisa ser buscado de novo) */
+    Object.keys(CHAT_PRES).forEach((k) => delete CHAT_PRES[k]);
+    CHAT_PRES_TENTOU.clear();
+    if (mostrar && window.OPEN) chatCarregarPresenca(window.OPEN);
+    chatAtualizarSub();
+    toast(mostrar ? 'Seu status online está visível.' : 'Seu status online está oculto.');
+  } catch (e) {
+    cb.checked = !mostrar; /* não salvou: volta ao que estava */
+    toast(e.message || 'Não foi possível salvar.');
+  } finally {
+    cb.disabled = false;
+  }
+}
+
+/* ---------- eventos que chegam do servidor (tempo real) ---------- */
+
+function chatReceberExtra(ev) {
+  const peerId = ev.peerId;
+  const aberta = rotaAtual() == 'chats' && window.OPEN == peerId;
+
+  switch (ev.evento) {
+    case 'digitando':
+      if (chatConv(peerId)) chatDigitandoDefinir(peerId, ev.valor);
+      break;
+
+    case 'presenca':
+      CHAT_PRES[peerId] = ev.presenca?.oculto ? { oculto: true } : ev.presenca;
+      if (aberta) chatAtualizarSub();
+      break;
+
+    case 'entregues':
+      (CHAT_MSGS[peerId] || []).forEach((x) => {
+        if (x.minha && !x.status) x.entregue = true;
+      });
+      if (aberta) chatRedesenharMensagens(peerId);
+      break;
+
+    case 'reacao': {
+      const m = chatMsgPorId(ev.messageId, peerId);
+      if (!m) break;
+      m.reacoes = ev.reacoes;
+      if (aberta) chatRefazerMsg(m);
+      break;
+    }
+
+    case 'editada':
+      chatAplicarEdicao(peerId, ev.msg.id, ev.msg.texto);
+      break;
+
+    case 'apagada':
+      chatAplicarApagada(peerId, ev.messageId);
+      break;
+
+    case 'fixada': {
+      const m = chatMsgPorId(ev.messageId, peerId);
+      if (!m) break;
+      m.fixada = ev.valor;
+      if (aberta) {
+        chatRefazerMsg(m);
+        chatAtualizarFixadas();
+      }
+      break;
+    }
+  }
+}
+
 
 /* sessão real: conecta já na abertura do app, para receber mensagens e mostrar o aviso no menu em qualquer tela */
 function chatIniciarTempoReal() {

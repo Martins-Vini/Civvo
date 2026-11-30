@@ -207,6 +207,9 @@ async function seguirDoadorClick(userId, btn) {
   );
   if (!ok) return;
   seguindo ? FOLLOW_DOADORES.delete(userId) : FOLLOW_DOADORES.add(userId);
+  /* os números de seguidores/seguindo (do perfil visitado e da minha conta) mudaram: busca de novo */
+  delete DOADOR_CONT[userId];
+  carregarContagensMinhaConta(true);
   go();
 }
 
