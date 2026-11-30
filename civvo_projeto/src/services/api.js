@@ -164,6 +164,21 @@ export const atualizarPerfilDoador = (payload) => doEnvio('PUT', '/donor/profile
 export const excluirContaDoador = () => doEnvio('DELETE', '/donor/account');
 export const excluirContaOng = () => doEnvio('DELETE', '/ong/account');
 
+/* ---- Painel de gestão: Demandas (Kanban) ---- */
+export const listarDemandas = () => doGet('/demands').then((r) => r.demandas || []);
+export const criarDemanda = (payload) => doEnvio('POST', '/demands', payload).then((r) => r.demanda);
+export const atualizarDemanda = (demandaId, payload) => doEnvio('PUT', `/demands/${id(demandaId)}`, payload).then((r) => r.demanda);
+export const moverDemanda = (demandaId, status, ordem) => doEnvio('PUT', `/demands/${id(demandaId)}/mover`, { status, ordem }).then((r) => r.demanda);
+export const excluirDemanda = (demandaId) => doEnvio('DELETE', `/demands/${id(demandaId)}`);
+
+/* ---- Painel de gestão: Recursos (estoque) ---- */
+export const listarRecursos = () => doGet('/resources').then((r) => r.itens || []);
+export const criarRecurso = (payload) => doEnvio('POST', '/resources', payload).then((r) => r.item);
+export const atualizarRecurso = (itemId, payload) => doEnvio('PUT', `/resources/${id(itemId)}`, payload).then((r) => r.item);
+export const movimentarRecurso = (itemId, payload) => doEnvio('POST', `/resources/${id(itemId)}/movimentar`, payload).then((r) => r.item);
+export const historicoRecurso = (itemId) => doGet(`/resources/${id(itemId)}/historico`).then((r) => r.movimentos || []);
+export const excluirRecurso = (itemId) => doEnvio('DELETE', `/resources/${id(itemId)}`);
+
 /* ---- ONG ---- */
 export const perfilOng = () => doGet('/ong/perfil');
 export const principaisDoadoresOng = () => doGet('/ong/principais-doadores').then((r) => r.doadores || []);

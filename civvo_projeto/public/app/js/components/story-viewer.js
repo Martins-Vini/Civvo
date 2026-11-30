@@ -144,7 +144,7 @@ async function responderMomento(input) {
   }
 }
 
-/* compartilhar o Momento com alguém da Civvo */
+/* mesma telinha de escolha usada em sharePost() (components/post.js): chat da Civvo ou fora */
 function compartilharMomento() {
   const s = STORIES[SIDX];
   const m = s && s.imgs[IIDX];
@@ -154,7 +154,28 @@ function compartilharMomento() {
   if (!it || !it.id) return toast('Não foi possível identificar este Momento.');
 
   pauseStory();
-  abrirCompartilharNaCivvo({ tipo: 'MOMENT_SHARE', momentId: it.id });
+  openModal(
+    `<h3>Compartilhar Momento</h3>
+     <button type="button" class="btn light full" onclick="closeModal();abrirCompartilharNaCivvo({tipo:'MOMENT_SHARE', momentId:${it.id}})">Compartilhar no chat da Civvo</button>
+     <button type="button" class="btn ghost full" style="margin-top:8px" onclick="closeModal();compartilharMomentoFora()">Compartilhar fora (WhatsApp, Instagram…)</button>`,
+    'Compartilhar'
+  );
+}
+
+/* Momentos expiram, então não dá pra linkar direto pra um deles como se faz com um post;
+   leva pro feed geral, convidando a pessoa a conhecer a Civvo */
+async function compartilharMomentoFora() {
+  const url = location.href.split('#')[0] + '#/feed';
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'Civvo', text: 'Veja este Momento na Civvo', url });
+      return;
+    }
+    await navigator.clipboard.writeText(url);
+    toast('Link copiado.');
+  } catch (e) {
+    if (e.name != 'AbortError') prompt('Copie o link:', url);
+  }
 }
 
 function stepStory(d) {
