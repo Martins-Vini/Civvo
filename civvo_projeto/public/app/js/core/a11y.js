@@ -76,7 +76,7 @@ function a11yHeadings(r, a) {
 
 let LASTFOC = null;
 
-const overlays = () => [...document.body.children].filter((e) => ['md', 'pv', 'sv'].includes(e.id));
+const overlays = () => [...document.body.children].filter((e) => ['md', 'pv', 'sv', 'lb', 'cmd'].includes(e.id));
 
 function rememberFocus() {
   if (!overlays().length) {

@@ -16,3 +16,16 @@ body.t-claro { background: #fff; }
 .t-claro .tag.warn { background: #fff3dc; color: #7a5200; }
 .t-claro .tag.bad { background: #fdeae6; color: #a8321f; }
 .t-claro .nav:hover, .t-claro .nav.on { background: var(--soft); color: var(--pri); }
+
+/* ---- Refinamento (tema claro): vidro, profundidade e foco ---- */
+.t-claro .card { box-shadow: var(--sh-1); }
+.t-claro .side { background: var(--glass); -webkit-backdrop-filter: saturate(1.4) blur(14px); backdrop-filter: saturate(1.4) blur(14px); }
+.t-claro .bnav { background: var(--glass); -webkit-backdrop-filter: saturate(1.4) blur(14px); backdrop-filter: saturate(1.4) blur(14px); }
+.t-claro .tbar { background: var(--glass); -webkit-backdrop-filter: saturate(1.4) blur(14px); backdrop-filter: saturate(1.4) blur(14px); }
+.t-claro .btn { background: var(--grad-pri); box-shadow: 0 1px 0 rgba(255, 255, 255, .18) inset, 0 4px 12px rgba(57, 103, 126, .22); }
+.t-claro .btn:hover { filter: brightness(1.06); box-shadow: 0 1px 0 rgba(255, 255, 255, .18) inset, 0 8px 20px rgba(57, 103, 126, .30); }
+.t-claro .btn:active { transform: translateY(0) scale(.98); }
+.t-claro .btn.light, .t-claro .btn.ghost { background: var(--soft); box-shadow: none; }
+.t-claro .btn.ghost { background: transparent; }
+.t-claro .btn.danger { background: var(--bad); box-shadow: none; }
+.t-claro .in:focus { border-color: var(--pri); box-shadow: var(--ring); }

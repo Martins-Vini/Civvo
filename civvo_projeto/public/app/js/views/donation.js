@@ -1,4 +1,32 @@
-const PRESETS = [20, 50, 100, 200];
+const PRESETS = [10, 25, 50, 100];
+
+/* doações feitas agora nesta sessão: o comprovante mostra o agradecimento (e solta confete uma vez) */
+const DOACAO_NOVA = new Set();
+const DOACAO_CONFETE = new Set();
+addEventListener('hashchange', () => {
+  const m = location.hash.match(/^#\/recibo\/([^/]+)/);
+  [...DOACAO_NOVA].forEach((id) => {
+    if (!m || m[1] != id) {
+      DOACAO_NOVA.delete(id);
+      DOACAO_CONFETE.delete(id);
+    }
+  });
+});
+
+function agradecimentoHtml(id, ongNome, valor, status) {
+  if (!DOACAO_NOVA.has(String(id))) return '';
+  if (!DOACAO_CONFETE.has(String(id))) {
+    DOACAO_CONFETE.add(String(id));
+    setTimeout(() => typeof confete == 'function' && confete(), 300);
+  }
+  const aprovado = status == 'APROVADO';
+  return `
+    <div class="card obrigado" role="status">
+      <div class="ob-ico">${lc('heart', 30)}</div>
+      <h2>Obrigado pela sua doação!</h2>
+      <p>Seus <b>${money(valor)}</b> ${aprovado ? 'já estão ajudando' : 'vão ajudar'} <b>${esc(ongNome)}</b>${aprovado ? '' : '. Assim que o pagamento for aprovado, o comprovante abaixo é atualizado.'}</p>
+    </div>`;
+}
 
 const pctOf = (c) => (c.meta ? Math.min(100, (c.atual / c.meta) * 100) : 0);
 
@@ -41,7 +69,7 @@ V.doar = (id) => {
   const free = temRecurso('valorLivre');
 
   /* Pix: a doação vai para a chave da ONG (destino) e o doador informa a chave de onde envia (remetente) */
-  if (DON.ong != o.id) DON = { ...DON, ong: o.id, pixSel: '', pixOut: '' };
+  if (DON.ong != o.id) DON = { ...DON, ong: o.id, pixSel: '', pixOut: '', step: 1 };
   const pixDestino = pixDaChaveOng(o);
   if (!pixDestino && DON.met == 'PIX') DON.met = 'CARTAO';
 
@@ -59,9 +87,27 @@ V.doar = (id) => {
     })
     .join('');
 
+  DON.pid = p.id;
+  DON.step = DON.step >= 1 && DON.step <= 3 ? DON.step : 1;
+  if (DON.step == 3 && !donRevisaoPronta()) DON.step = 1; /* recarregou no meio: volta ao começo */
+
+  const etapas = ['Valor', 'Pagamento', 'Revisão']
+    .map((t, i) => {
+      const n = i + 1;
+      const cl = n < DON.step ? 'done' : n == DON.step ? 'on' : '';
+      const conteudo = n < DON.step ? lc('check', 14) : n;
+      return `<li class="${cl}" ${n == DON.step ? 'aria-current="step"' : ''}>
+        <button type="button" class="n" ${n < DON.step ? `onclick="donStep(${n})" aria-label="Voltar para ${t}"` : 'tabindex="-1" aria-disabled="true"'}>${conteudo}</button>
+        <b>${t}</b>
+      </li>`;
+    })
+    .join('');
+
+  const pct0 = pctOf(c);
+
   const content = `
     <div class="top"><h1>Fazer uma doação</h1></div>
-    <div class="card dcard">
+    <div class="card dcard dhead">
       <div class="ph" style="padding:0 0 12px">
         ${av(o.name, o.h)}
         <div>
@@ -69,28 +115,47 @@ V.doar = (id) => {
           <small>${esc(p.text.slice(0, 90))}</small>
         </div>
       </div>
-      <div class="bar"><b style="width:${pctOf(c)}%"></b></div>
-      <div class="pg2"><b>${money(c.atual)}</b> de ${money(c.meta)}</div>
+      <div class="bar anim dbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct0)}">
+        <b style="--w:${pct0}%"></b><i class="imp" id="dimpbar" style="left:${pct0}%;width:0%"></i>
+      </div>
+      <div class="pg2"><b>${money(c.atual)}</b> de ${money(c.meta)}<span id="dimpmini"></span></div>
     </div>
-    <div class="card dcard">
-      <label style="margin-top:0">Valor</label>
+
+    <ol class="dsteps" aria-label="Etapas da doação">${etapas}</ol>
+
+    <div class="card dcard dpanel" data-s="1" ${DON.step == 1 ? '' : 'hidden'}>
+      <h2 class="dh">Quanto você quer doar?</h2>
       <div class="amts">${presetsHtml}</div>
       <label for="vl">Outro valor ${free ? '' : '(disponível no plano apoiador)'}</label>
-      <input id="vl" class="in" type="number" min="1" ${free ? '' : 'disabled'} oninput="DON.valor=+this.value">
-      <label>Forma de pagamento</label>
+      <input id="vl" class="in" type="number" min="1" inputmode="decimal" ${free ? '' : 'disabled'} value="${free && DON.valor && !PRESETS.includes(DON.valor) ? DON.valor : ''}" oninput="setAmtLivre(this.value)">
+      <p class="dimp" id="dimp" aria-live="polite"></p>
+      <div class="dnav"><span></span><button type="button" class="btn" onclick="donStep(2)">Continuar ${lc('chevron-right', 16)}</button></div>
+    </div>
+
+    <div class="card dcard dpanel" data-s="2" ${DON.step == 2 ? '' : 'hidden'}>
+      <h2 class="dh">Como você prefere pagar?</h2>
       <div class="seg">${metodosHtml}</div>
       ${pixDestino ? '' : '<small style="color:var(--mut)">Esta ONG ainda não cadastrou chave Pix: use o cartão.</small>'}
       <div id="pixBox">${pixBoxHtml()}</div>
       <label for="cpf">CPF do doador</label>
       <input id="cpf" class="in" inputmode="numeric" placeholder="000.000.000-00" value="${esc(DON.cpf || USER.cpf)}" oninput="DON.cpf=this.value">
       <small style="color:var(--mut)">O CPF identifica a doação no comprovante e na declaração de IRPF.</small>
-      <p class="dn-err" id="derr" role="alert"></p>
-      <button class="btn full" onclick="confirmDon(${p.id}, this)">Confirmar doação</button>
+      <div class="dnav"><button type="button" class="btn light" onclick="donStep(1)">${lc('chevron-left', 16)} Voltar</button><button type="button" class="btn" onclick="donStep(3)">Revisar ${lc('chevron-right', 16)}</button></div>
+    </div>
+
+    <div class="card dcard dpanel" data-s="3" ${DON.step == 3 ? '' : 'hidden'}>
+      <h2 class="dh">Confira e confirme</h2>
+      <div id="drev">${DON.step == 3 ? donRevisaoHtml() : ''}</div>
+      <div class="dnav"><button type="button" class="btn light" onclick="donStep(2)">${lc('chevron-left', 16)} Voltar</button><button class="btn" onclick="confirmDon(${p.id}, this)">${lc('heart', 16)} Confirmar doação</button></div>
       <p style="color:var(--mut);font-size:12px;margin-top:12px">
         O pagamento é processado por gateway certificado (PCI DSS). Seus dados de cartão não ficam armazenados no Civvo. Você recebe o comprovante e a ONG é notificada.
       </p>
     </div>
+    <p class="dn-err" id="derr" role="alert"></p>
   `;
+
+  /* o impacto depende do DOM já estar na tela */
+  setTimeout(donImpacto, 0);
 
   return shell(content, 'feed', { rightCol: 0 });
 };
@@ -100,6 +165,123 @@ function setAmt(v) {
   document.querySelectorAll('.amt').forEach((b) => b.classList.toggle('on', +b.dataset.v == v));
   const i = $('#vl');
   if (i) i.value = '';
+  donImpacto();
+}
+
+/* valor digitado: desmarca os atalhos e atualiza o impacto */
+function setAmtLivre(v) {
+  DON.valor = +v || 0;
+  document.querySelectorAll('.amt').forEach((b) => b.classList.remove('on'));
+  donImpacto();
+}
+
+/* quanto a doação aproxima a campanha da meta (barra clara + texto) */
+function donImpacto() {
+  const p = POSTS.find((x) => x.id == DON.pid);
+  const c = p && p.camp;
+  const t = $('#dimp');
+  const barra = $('#dimpbar');
+  const mini = $('#dimpmini');
+  if (!c || !t) return;
+
+  if (!(DON.valor > 0)) {
+    t.textContent = 'Escolha um valor para ver o quanto ele ajuda.';
+    if (barra) barra.style.width = '0%';
+    if (mini) mini.textContent = '';
+    return;
+  }
+
+  const antes = pctOf(c);
+  const depois = c.meta ? Math.min(100, ((c.atual + DON.valor) / c.meta) * 100) : 0;
+  if (barra) {
+    barra.style.left = antes + '%';
+    barra.style.width = Math.max(0, depois - antes) + '%';
+  }
+  if (mini) mini.textContent = `+ ${money(DON.valor)}`;
+  /* se o arredondamento deixaria os dois números iguais (doação pequena), mostra uma casa decimal */
+  const casas = Math.round(antes) == Math.round(depois) && depois > antes ? 1 : 0;
+  const pc = (v) => v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
+  t.innerHTML = `Com ${money(DON.valor)}, a campanha vai de <b>${pc(antes)}%</b> para <b>${pc(depois)}%</b> da meta.`;
+}
+
+/* ---- etapas ---- */
+function donPixOrigem() {
+  if (DON.pixSel && DON.pixSel != '__outra') {
+    return (pixDoDoador().find((x) => String(x.id) == DON.pixSel) || {}).chave || '';
+  }
+  return ($('#pxOut')?.value || DON.pixOut || '').trim();
+}
+
+/* mensagem de erro da etapa (ou '' se estiver tudo certo) */
+function donErro(passo) {
+  if (passo == 1 && !(DON.valor > 0)) return 'Escolha um valor para doar.';
+  if (passo == 2) {
+    const cpf = (DON.cpf || USER.cpf || '').replace(/\D/g, '');
+    if (cpf.length != 11) return 'Informe um CPF válido, com 11 dígitos.';
+    if (DON.met == 'PIX' && !pixTipo(donPixOrigem())) return `Informe a chave Pix de onde você vai enviar. ${PIX_ERRO}`;
+  }
+  return '';
+}
+
+const donRevisaoPronta = () => DON.valor > 0 && !donErro(2);
+
+function donRevisaoHtml() {
+  const p = POSTS.find((x) => x.id == DON.pid);
+  const o = p && ong(p.ong);
+  if (!p || !o) return '';
+  const c = p.camp;
+  const cpf = (DON.cpf || USER.cpf || '').replace(/\D/g, '');
+  const depois = c.meta ? Math.min(100, Math.round(((c.atual + DON.valor) / c.meta) * 100)) : 0;
+  const origem = DON.met == 'PIX' ? pixMascara(donPixOrigem(), pixTipo(donPixOrigem())) : '';
+
+  return `
+    <div class="drev-v">${money(DON.valor)}</div>
+    <dl class="drev">
+      <dt>Para</dt><dd>${esc(o.name)}</dd>
+      <dt>Pagamento</dt><dd>${DON.met == 'PIX' ? `Pix${origem ? ` · de ${esc(origem)}` : ''}` : 'Cartão de crédito'}</dd>
+      <dt>CPF</dt><dd>***.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-**</dd>
+      <dt>Impacto</dt><dd>Leva a campanha a ${depois}% da meta</dd>
+    </dl>`;
+}
+
+function donStep(n) {
+  const e = $('#derr');
+  if (e) e.textContent = '';
+  const atual = DON.step || 1;
+
+  if (n > atual) {
+    const msg = donErro(atual);
+    if (msg) {
+      if (e) e.textContent = msg;
+      return;
+    }
+  }
+
+  DON.step = n;
+  if (n == 3) {
+    const r = $('#drev');
+    if (r) r.innerHTML = donRevisaoHtml();
+  }
+  document.querySelectorAll('.dpanel').forEach((el) => {
+    el.hidden = +el.dataset.s != n;
+  });
+  document.querySelectorAll('.dsteps li').forEach((li, i) => {
+    const k = i + 1;
+    li.classList.toggle('done', k < n);
+    li.classList.toggle('on', k == n);
+    li.toggleAttribute('aria-current', k == n);
+    const b = li.querySelector('.n');
+    b.innerHTML = k < n ? lc('check', 14) : String(k);
+    if (k < n) {
+      b.setAttribute('onclick', `donStep(${k})`);
+      b.removeAttribute('tabindex');
+    } else {
+      b.removeAttribute('onclick');
+      b.tabIndex = -1;
+    }
+  });
+  const alvo = document.querySelector(`.dpanel[data-s="${n}"]`);
+  if (alvo) alvo.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 /* chave Pix da ONG ({tipo, chave}) ou null */
@@ -283,6 +465,7 @@ async function confirmDon(pid, btn) {
     return;
   }
 
+  DOACAO_NOVA.add(String(novoId));
   location.hash = '#/recibo/' + novoId;
 }
 
@@ -377,6 +560,7 @@ function reciboHtml(d, { podeSimular = false } = {}) {
 
   return `
     <div class="top"><h1>Comprovante da doação</h1></div>
+    ${agradecimentoHtml(d.id, d.ong_nome, d.valor, d.status)}
     <div class="card rc">
       <span class="tag ${cl}" style="margin:0">${d.status}</span>
       <p style="margin-top:10px">${ST_TXT[d.status] || ''}</p>
@@ -421,6 +605,7 @@ V.recibo = (idParam) => {
 
     const content = `
       <div class="top"><h1>Comprovante da doação</h1></div>
+      ${agradecimentoHtml(d.id, d.ong, d.valor, d.status)}
       <div class="card rc">
         <span class="tag ${cl}" style="margin:0">${d.status}</span>
         <p style="margin-top:10px">${ST_TXT[d.status] || ''}</p>

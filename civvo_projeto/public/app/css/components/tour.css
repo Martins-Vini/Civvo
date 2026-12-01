@@ -1,0 +1,12 @@
+/* Tour guiado */
+.tour { position: fixed; inset: 0; z-index: 95; pointer-events: none; }
+.tr-spot { position: fixed; border-radius: 14px; pointer-events: none; box-shadow: 0 0 0 9999px rgba(10, 22, 30, .62), 0 0 0 3px rgba(255, 255, 255, .85); transition: left var(--dur-3) var(--ease), top var(--dur-3) var(--ease), width var(--dur-3) var(--ease), height var(--dur-3) var(--ease); }
+.tr-card { position: fixed; pointer-events: auto; padding: 18px; border-radius: var(--r-lg); background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--sh-3); transition: left var(--dur-3) var(--ease), top var(--dur-3) var(--ease); outline: 0; animation: mc-in var(--dur-3) var(--ease-spring) both; }
+.tr-t { font-size: 17px; margin: 8px 0 4px; }
+.tr-d { color: var(--mut); font-size: 14px; margin: 0 0 14px; }
+.tr-d kbd { color: var(--ink); }
+.tr-dots { display: flex; gap: 5px; }
+.tr-dots i { width: 6px; height: 6px; border-radius: 99px; background: var(--line); transition: width var(--dur-2) var(--ease), background var(--dur-2); }
+.tr-dots i.on { width: 18px; background: var(--pri); }
+.tr-a { display: flex; align-items: center; gap: 8px; }
+html.rm .tr-spot, html.rm .tr-card { transition: none !important; }

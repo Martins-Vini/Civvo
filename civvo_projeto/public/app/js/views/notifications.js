@@ -75,7 +75,7 @@ V.avisos = () => {
   }
 
   if (!AVISOS.length) {
-    return topo('<div class="card emp">Nada por aqui ainda. Siga ONGs para ser avisado quando publicarem algo novo.</div>');
+    return topo(`<div class="card">${emptyState('avisos', 'Siga ONGs para ser avisado quando publicarem algo novo.', 'Nada por aqui ainda')}</div>`);
   }
 
   return topo(AVISOS.map(avisoCard).join(''));

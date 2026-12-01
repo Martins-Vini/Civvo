@@ -1,0 +1,17 @@
+{
+  "name": "Civvo",
+  "short_name": "Civvo",
+  "description": "Conectando doadores, voluntários e ONGs.",
+  "lang": "pt-BR",
+  "start_url": "./#/feed",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#e7f6ff",
+  "theme_color": "#39677e",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

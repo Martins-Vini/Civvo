@@ -326,6 +326,7 @@ V.config = () => {
   const content = `
     <div class="top"><h1>Configurações</h1></div>
     ${cardTema()}
+    ${cardAcessibilidade()}
     ${doadorHtml}
     ${ongHtml}
     <div class="card set">

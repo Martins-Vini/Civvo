@@ -10,13 +10,23 @@ const skCard = () =>
     ${sk(12, '70%')}
   </div>`;
 
+/* cartão de publicação: cabeçalho com avatar, imagem e linhas de texto */
+const skPost = () =>
+  `<div class="card" style="overflow:hidden;margin-bottom:18px">
+    <div style="display:flex;gap:12px;align-items:center;padding:14px 16px">
+      ${sk(44, '44px', 'border-radius:50%;flex:none')}
+      <div style="flex:1">${sk(14, '46%', 'margin-bottom:8px')}${sk(11, '28%')}</div>
+    </div>
+    ${sk(210, '100%', 'border-radius:0')}
+    <div style="padding:14px 16px">${sk(12, '92%', 'margin-bottom:8px')}${sk(12, '64%')}</div>
+  </div>`;
+
 const SKELS = {
   lista: () =>
     sk(26, '180px', 'margin-bottom:18px') +
     sk(44, '100%', 'margin-bottom:16px') +
-    skCard() +
-    skCard() +
-    skCard(),
+    skPost() +
+    skPost(),
   perfil: () =>
     `<div class="card" style="overflow:hidden">
       ${sk(190, '100%', 'border-radius:0')}
