@@ -380,6 +380,9 @@ function abrirFotoEl(el) {
 const kv = (k, v) =>
   `<div class="kv"><small>${k}</small><b>${v ? esc(v) : 'Não informado'}</b></div>`;
 
+/* números do perfil contam de 0 até o valor (data-cnt); textos como "—" ficam como estão */
+const cntAttr = (m) => (/^\d+$/.test(String(m[0])) ? `data-cnt="${m[0]}" data-cl="${esc(m[1])}"` : '');
+
 function profile(name, h, bio, meta, sections, owner, social, cover, avatar, momOng, capaCor) {
   cover = imgOk(cover);
   avatar = imgOk(avatar);
@@ -394,8 +397,8 @@ function profile(name, h, bio, meta, sections, owner, social, cover, avatar, mom
   const metaHtml = meta
     .map((m) =>
       m[2]
-        ? `<div role="button" tabindex="0" style="cursor:pointer" onclick="${m[2]}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${m[2]}}"><b>${m[0]}</b><small>${m[1]}</small></div>`
-        : `<div><b>${m[0]}</b><small>${m[1]}</small></div>`
+        ? `<div role="button" tabindex="0" style="cursor:pointer" onclick="${m[2]}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${m[2]}}"><b ${cntAttr(m)}>${m[0]}</b><small>${m[1]}</small></div>`
+        : `<div><b ${cntAttr(m)}>${m[0]}</b><small>${m[1]}</small></div>`
     )
     .join('');
 

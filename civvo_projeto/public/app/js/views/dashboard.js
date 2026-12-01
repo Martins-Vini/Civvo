@@ -1,6 +1,6 @@
 /* Painel de gestão da ONG: Demandas, Recursos e Finanças. */
 
-let PAINEL_ABA = 'demandas';
+let PAINEL_ABA = 'geral';
 
 function setPainelAba(aba) {
   if (PAINEL_ABA == aba) return;
@@ -790,11 +790,85 @@ function painelFinancasHtml() {
    TELA PRINCIPAL
    ============================================================ */
 
+/* ============================================================
+   VISÃO GERAL (indicadores e gráficos calculados com as publicações da própria ONG que já estão no feed:
+   curtidas, comentários e metas das campanhas). Ainda não há rota no back com série histórica de doações.
+   ============================================================ */
+
+const curto = (t, n = 38) => (String(t || '').length > n ? String(t).slice(0, n - 1) + '…' : String(t || ''));
+
+function painelGeralHtml() {
+  if (!ME_ONG) return emptyState('generico', 'Não encontramos a sua ONG. Entre de novo para ver o resumo.', 'Sem dados');
+
+  const o = ong(ME_ONG);
+  /* do mais antigo para o mais novo (o feed vem do mais novo para o mais antigo) */
+  const meus = POSTS.filter((p) => p.ong == ME_ONG).slice().reverse();
+  const camps = meus.filter((p) => p.camp);
+  const ativas = camps.filter((p) => p.camp.status != 'ENCERRADA' && p.camp.status != 'ALCANÇADA');
+
+  const arrecadado = camps.reduce((t, p) => t + (+p.camp.atual || 0), 0);
+  const metaTotal = camps.reduce((t, p) => t + (+p.camp.meta || 0), 0);
+  const curtidas = meus.reduce((t, p) => t + (+p.likes || 0), 0);
+  const comentarios = meus.reduce((t, p) => t + (+p.comments || 0), 0);
+  const seguidores = (ONG_CONT[ME_ONG] && ONG_CONT[ME_ONG].seguidores) ?? (o && o.followers) ?? 0;
+
+  const ultimas = meus.slice(-10);
+  const kpi = (rotulo, valor, serie, extra = '') =>
+    `<div class="card kpi"><small>${rotulo}</small><b>${valor}</b>${extra}${serie.length > 1 ? sparkline(serie, { w: 160, h: 36 }) : ''}</div>`;
+
+  const kpis = `<div class="kpis">
+    ${kpi('Arrecadado nas campanhas', money(arrecadado), camps.map((p) => p.camp.atual), metaTotal ? `<small>${Math.round((arrecadado / metaTotal) * 100)}% da meta somada</small>` : '')}
+    ${kpi('Campanhas ativas', ativas.length, camps.map((p) => pctOf(p.camp)), `<small>${camps.length} no total</small>`)}
+    ${kpi('Curtidas', curtidas.toLocaleString('pt-BR'), ultimas.map((p) => p.likes), `<small>nas últimas ${ultimas.length} publicações</small>`)}
+    ${kpi('Comentários', comentarios.toLocaleString('pt-BR'), ultimas.map((p) => p.comments))}
+    <div class="card kpi"><small>Seguidores</small><b>${(+seguidores || 0).toLocaleString('pt-BR')}</b></div>
+  </div>`;
+
+  const barras = camps.length
+    ? camps
+        .slice(-6)
+        .reverse()
+        .map((p) => {
+          const pc = Math.round(pctOf(p.camp));
+          return `<div class="pcamp"><div class="pcamp-t"><span>${esc(curto(p.text, 46))}</span><span>${money(p.camp.atual)} · ${pc}%</span></div>
+            <div class="bar anim" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}"><b style="--w:${pc}%"></b></div></div>`;
+        })
+        .join('')
+    : emptyState('generico', 'Quando você publicar uma campanha, o progresso dela aparece aqui.', 'Nenhuma campanha ainda');
+
+  const maxEng = Math.max(1, ...ultimas.map((p) => (+p.likes || 0) + (+p.comments || 0)));
+  const colunas = ultimas.length
+    ? `<div class="cols" role="img" aria-label="Curtidas mais comentários das últimas ${ultimas.length} publicações">${ultimas
+        .map((p, i) => {
+          const eng = (+p.likes || 0) + (+p.comments || 0);
+          return `<div class="col" title="${esc(curto(p.text, 60))}: ${eng} interações"><div class="cb2" style="--h:${Math.max(4, Math.round((eng / maxEng) * 100))}%;--i:${i}"></div><small>${eng}</small></div>`;
+        })
+        .join('')}</div><p class="nota">Interações (curtidas + comentários) por publicação, da mais antiga para a mais recente.</p>`
+    : emptyState('generico', 'Publique algo para acompanhar o engajamento.', 'Sem publicações');
+
+  const top = meus
+    .slice()
+    .sort((a, b) => (+b.likes || 0) + (+b.comments || 0) - ((+a.likes || 0) + (+a.comments || 0)))
+    .slice(0, 3)
+    .filter((p) => (+p.likes || 0) + (+p.comments || 0) > 0);
+  const topHtml = top.length
+    ? `<ol class="top3">${top.map((p, i) => `<li><span class="rk">${i + 1}</span><a href="#/post/${p.id}">${esc(curto(p.text, 54))}</a><span class="n">${p.likes} ♥ · ${p.comments} 💬</span></li>`).join('')}</ol>`
+    : '<p class="nota" style="margin:0">Ainda sem interações para ranquear.</p>';
+
+  return `${kpis}
+    <div class="painel-g">
+      <div class="card"><h4>Progresso das campanhas</h4>${barras}</div>
+      <div class="card"><h4>Engajamento por publicação</h4>${colunas}</div>
+      <div class="card" style="grid-column:1/-1"><h4>Publicações que mais engajaram</h4>${topHtml}</div>
+    </div>`;
+}
+
 V.painel = () => {
   if (DEMO) return emDev('Painel de gestão', 'painel');
   if (ROLE != 'ong') return shell('<div class="card emp">Esta área é exclusiva de ONGs.</div>', 'feed', { rightCol: 0 });
 
   const abas = [
+    ['geral', 'Visão geral'],
     ['demandas', 'Demandas'],
     ['recursos', 'Recursos'],
     ['financas', 'Finanças'],
@@ -805,7 +879,8 @@ V.painel = () => {
     .join('');
 
   let corpo;
-  if (PAINEL_ABA == 'demandas') corpo = painelDemandasHtml();
+  if (PAINEL_ABA == 'geral') corpo = painelGeralHtml();
+  else if (PAINEL_ABA == 'demandas') corpo = painelDemandasHtml();
   else if (PAINEL_ABA == 'recursos') corpo = painelRecursosHtml();
   else corpo = painelFinancasHtml();
 

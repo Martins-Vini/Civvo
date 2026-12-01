@@ -62,6 +62,9 @@ function renderStory() {
       <div style="text-align:center;font-size:24px;font-weight:700;text-shadow:0 2px 10px rgba(0,0,0,.45)">
         ${esc(it.caption || '')}
       </div>
+      <div class="rx" role="group" aria-label="Reações rápidas">
+        ${['❤️', '🙏', '👏', '😮'].map((x) => `<button type="button" aria-label="Reagir com ${x}" onclick="reagirMomento('${x}')">${x}</button>`).join('')}
+      </div>
       <div class="rp">
         <input aria-label="Responder" placeholder="Responder…" onkeydown="if(event.key=='Enter'){responderMomento(this)}">
         <button class="sh" aria-label="Compartilhar momento" onclick="compartilharMomento()">${ic('share')}</button>
@@ -78,6 +81,28 @@ function renderStory() {
   STREM = 5000;
   STSTART = Date.now();
   TM = setTimeout(() => stepStory(1), STREM);
+}
+
+/* reação rápida: o emoji sobe na tela e vai como resposta para a ONG (mesmo caminho do campo "Responder") */
+function reagirMomento(emoji) {
+  const sc = document.querySelector('.sc');
+  if (!sc) return;
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !document.documentElement.classList.contains('rm')) {
+    for (let i = 0; i < 5; i++) {
+      const f = document.createElement('span');
+      f.className = 'rx-f';
+      f.textContent = emoji;
+      f.style.setProperty('--dx', Math.round(Math.random() * 120 - 60) + 'px');
+      f.style.animationDelay = i * 90 + 'ms';
+      sc.appendChild(f);
+      setTimeout(() => f.remove(), 1700);
+    }
+  }
+  const inp = sc.querySelector('.rp input');
+  if (inp) {
+    inp.value = emoji;
+    responderMomento(inp);
+  }
 }
 
 function pauseStory() {

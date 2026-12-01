@@ -37,3 +37,11 @@
   padding: 2px 8px;
   border-radius: 99px;
 }
+
+/* Setas e pontos mais refinados */
+.cb { transition: transform var(--dur-1) var(--ease), background var(--dur-1), opacity var(--dur-2); opacity: 0; box-shadow: var(--sh-2); }
+.carw:hover .cb, .cb:focus-visible { opacity: 1; }
+@media (hover: none) { .cb { opacity: .85; } }
+.cb:hover { transform: translateY(-50%) scale(1.08); background: #fff; }
+.dots i { transition: width var(--dur-2) var(--ease), background var(--dur-2); }
+.dots i.on { width: 18px; border-radius: 9px; }

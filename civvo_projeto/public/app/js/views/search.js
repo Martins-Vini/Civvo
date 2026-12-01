@@ -5,7 +5,7 @@ const BUSCA_CACHE = {}; /* "DOADOR:consulta" -> resultados, para não repetir a 
 
 const ongCards = (v) => {
   if (!ONGS.length) {
-    return '<p class="emp">Nenhuma ONG cadastrada ainda.</p>';
+    return emptyState('busca', 'Nenhuma ONG cadastrada ainda.');
   }
 
   const query = (v || '').toLowerCase();
@@ -14,7 +14,7 @@ const ongCards = (v) => {
   );
 
   if (!l.length) {
-    return `<p class="emp">Nenhuma ONG encontrada para “${esc(v)}”. Tente outro nome ou causa.</p>`;
+    return emptyState('busca', `Nenhuma ONG encontrada para “${esc(v)}”. Tente outro nome ou causa.`);
   }
 
   return l
@@ -74,8 +74,8 @@ async function renderizarDoadores(v) {
 
   if (!lista.length) {
     el.innerHTML = v
-      ? `<p class="emp">Nenhum doador encontrado para “${esc(v)}”.</p>`
-      : '<p class="emp">Digite um nome para buscar doadores.</p>';
+      ? emptyState('busca', `Nenhum doador encontrado para “${esc(v)}”.`)
+      : emptyState('busca', 'Digite um nome para buscar doadores.');
     return;
   }
 
@@ -99,7 +99,7 @@ V.buscar = () => {
 
   const oninput = BUSCA_TIPO == 'ONG' ? `$('#rs').innerHTML=ongCards(this.value)` : `renderizarDoadores(this.value)`;
   const placeholder = BUSCA_TIPO == 'ONG' ? 'Buscar por nome, causa ou cidade' : 'Buscar doador por nome';
-  const inicial = BUSCA_TIPO == 'ONG' ? ongCards(valorAtual) : '<p class="emp">Digite um nome para buscar doadores.</p>';
+  const inicial = BUSCA_TIPO == 'ONG' ? ongCards(valorAtual) : emptyState('busca', 'Digite um nome para buscar doadores.');
 
   const content = `
     <div class="top"><h1>Explorar</h1></div>

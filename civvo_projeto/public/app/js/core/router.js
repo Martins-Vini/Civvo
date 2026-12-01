@@ -22,6 +22,8 @@ function go(nav) {
   a11yHeadings(r, a);
   restoreFocus(fk);
   
+  motion.depoisDoRender(nav);
+
   if (typeof observarMais == 'function') {
     observarMais();
   }
@@ -74,3 +76,5 @@ if (!DEMO && (ROLE == 'doador' || ROLE == 'ong' || ROLE == 'admin')) {
 }
 
 go();
+
+if (typeof tourAuto == 'function') tourAuto();

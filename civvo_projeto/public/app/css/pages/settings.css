@@ -24,3 +24,11 @@
 .tema .prev { display: block; height: 54px; border-radius: 8px; border: 1px solid #8a8a8a; margin-bottom: 8px; }
 .tema .p-claro { background: linear-gradient(#fff 62%, #39677e 62%); }
 .tema .p-escuro { background: linear-gradient(#000 62%, #b7e7ff 62%); }
+
+/* Interruptor (modo compacto, alto contraste) */
+.tg { position: relative; flex: none; width: 46px; height: 26px; border-radius: 99px; background: var(--line); transition: background var(--dur-2) var(--ease); }
+.tg i { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform var(--dur-2) var(--ease-spring); }
+.tg.on { background: var(--pri); }
+.tg.on i { transform: translateX(20px); }
+.t-escuro .tg.on i { background: #000; }
+.srow .seg { flex: none; flex-wrap: wrap; }
