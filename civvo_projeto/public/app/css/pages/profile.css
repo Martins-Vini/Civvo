@@ -92,3 +92,22 @@
 
 .danger-zone h4 { color: var(--bad); margin-bottom: 4px; }
 .danger-zone p { color: var(--mut); font-size: 13px; margin: 0 0 12px; }
+
+/* ---- Perfil: capa com degradê, cartões de métricas e abas animadas ---- */
+.cover { overflow: hidden; }
+.cover::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, .28) 100%); }
+.pf { animation: sobe var(--dur-3) var(--ease) both; }
+
+.meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 10px; margin: 18px 0; }
+.meta > div { padding: 12px 14px; border-radius: var(--r-md); background: var(--soft); border: 1px solid var(--line); transition: transform var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease), border-color var(--dur-2); }
+.meta > div[role="button"]:hover { transform: translateY(-2px); box-shadow: var(--sh-2); border-color: var(--pri); }
+.meta b { font-size: 22px; line-height: 1.2; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.meta small { font-size: 12px; }
+
+.tabs { position: relative; }
+.tabs a { position: relative; border-bottom-color: transparent !important; transition: color var(--dur-1); }
+.tabs a:hover { color: var(--ink); }
+.tabs a::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--pri); transform: scaleX(0); transform-origin: left; }
+.tabs a.on::after { animation: aba .4s var(--ease) forwards; }
+@keyframes aba { to { transform: scaleX(1); } }
+.tabc { animation: sobe var(--dur-3) var(--ease) both; }

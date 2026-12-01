@@ -23,3 +23,57 @@
 @media (max-width: 700px) {
   .amts { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* ---- Doação em etapas ---- */
+.amt { transition: transform var(--dur-1) var(--ease), border-color var(--dur-1), background var(--dur-1), color var(--dur-1); }
+.amt:hover { transform: translateY(-2px); border-color: var(--pri); }
+.amt.on { transform: scale(1.03); box-shadow: 0 6px 16px color-mix(in srgb, var(--pri) 30%, transparent); }
+
+.dsteps { list-style: none; padding: 0; margin: 0 0 16px; display: flex; }
+.dsteps li { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--mut); }
+.dsteps li::after { content: ""; position: absolute; top: 15px; left: calc(50% + 20px); right: calc(-50% + 20px); height: 2px; border-radius: 2px; background: var(--line); }
+.dsteps li:last-child::after { display: none; }
+.dsteps li.done::after { background: var(--pri); }
+.dsteps .n { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--line); background: var(--card); color: var(--mut); font-weight: 700; font-size: 13px; transition: all var(--dur-2) var(--ease); }
+.dsteps .n[aria-disabled=true] { opacity: 1; }
+.dsteps li.on .n { border-color: var(--pri); background: var(--pri); color: #fff; box-shadow: 0 0 0 5px color-mix(in srgb, var(--pri) 18%, transparent); }
+.dsteps li.done .n { border-color: var(--pri); color: var(--pri); cursor: pointer; }
+.dsteps li.on b, .dsteps li.done b { color: var(--ink); }
+.t-escuro .dsteps li.on .n { color: #000; }
+
+.dpanel:not([hidden]) { animation: sobe var(--dur-3) var(--ease) both; }
+.dh { font-size: 18px; margin-bottom: 14px; }
+.dnav { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 20px; }
+.dnav .btn { min-width: 120px; }
+.dimp { margin: 12px 0 0; color: var(--mut); font-size: 13px; min-height: 20px; }
+.dimp b { color: var(--ink); }
+
+/* barra da meta com a prévia do que a doação acrescenta */
+.dbar { position: relative; }
+.dbar .imp { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--pri) 45%, transparent) 0 6px, color-mix(in srgb, var(--pri) 25%, transparent) 6px 12px); transition: left var(--dur-2) var(--ease), width var(--dur-2) var(--ease); }
+.pg2 #dimpmini { color: var(--pri); font-weight: 600; }
+
+/* revisão */
+.drev-v { font-size: 34px; font-weight: 700; letter-spacing: -.02em; margin-bottom: 4px; }
+.drev { display: grid; grid-template-columns: 110px 1fr; gap: 8px 14px; margin: 12px 0 0; }
+.drev dt { color: var(--mut); }
+.drev dd { margin: 0; font-weight: 500; word-break: break-word; }
+
+/* agradecimento no comprovante */
+.obrigado { text-align: center; padding: 28px 20px; margin-bottom: 16px; background: linear-gradient(180deg, color-mix(in srgb, var(--sky) 38%, var(--card)), var(--card)); animation: sobe var(--dur-3) var(--ease) both; }
+.t-escuro .obrigado { background: linear-gradient(180deg, rgba(183, 231, 255, .12), var(--card)); }
+.obrigado h2 { font-size: 22px; margin: 10px 0 6px; }
+.obrigado p { color: var(--mut); max-width: 440px; margin: 0 auto; }
+.obrigado p b { color: var(--ink); }
+.ob-ico { width: 60px; height: 60px; margin: 0 auto; display: grid; place-items: center; border-radius: 50%; background: var(--pri); color: #fff; animation: pop .7s var(--ease-spring) both; }
+.ob-ico svg { fill: currentColor; }
+.t-escuro .ob-ico { color: #000; }
+
+@media (max-width: 700px) {
+  .dnav .btn { flex: 1; min-width: 0; }
+  .drev { grid-template-columns: 90px 1fr; }
+}
+
+/* o aviso de erro é filho direto de .main: sem isto a regra ".main > p" o desenha como uma pílula vazia */
+.main > p.dn-err { width: auto; margin: 10px 0; padding: 0; border-radius: 0; background: none; color: var(--bad) !important; display: block; min-height: 18px; text-align: left; }
+.t-escuro .main > p.dn-err { background: none; }

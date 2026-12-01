@@ -17,6 +17,28 @@ function alternarTexto(btn) {
   btn.textContent = recolhido ? 'Ver mais' : 'Ver menos';
 }
 
+/* dias que faltam para "dd/mm/aaaa" (negativo = já passou; null se a data não for válida) */
+function diasAte(limite) {
+  const m = String(limite || '').match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (!m) return null;
+  const fim = new Date(+m[3], +m[2] - 1, +m[1], 23, 59, 59);
+  return Math.ceil((fim - Date.now()) / 864e5);
+}
+
+/* selos da campanha: dias restantes, "quase lá" e meta alcançada */
+function selosCampanha(c, pct) {
+  const sel = [];
+  const d = diasAte(c.limite);
+  if (pct >= 100 || c.status == 'ALCANÇADA') sel.push(`<span class="camp-sel ok">${lc('circle-check', 13)} Meta alcançada</span>`);
+  else if (pct >= 80) sel.push(`<span class="camp-sel quase">${lc('zap', 13)} Quase lá!</span>`);
+  if (c.status != 'ENCERRADA' && pct < 100 && d != null) {
+    if (d < 0) sel.push(`<span class="camp-sel">${lc('calendar', 13)} Prazo encerrado</span>`);
+    else if (d == 0) sel.push(`<span class="camp-sel urg">${lc('calendar', 13)} Termina hoje</span>`);
+    else sel.push(`<span class="camp-sel ${d <= 7 ? 'urg' : ''}">${lc('calendar', 13)} Faltam ${d} ${d == 1 ? 'dia' : 'dias'}</span>`);
+  }
+  return sel.length ? `<div class="camp-sels">${sel.join('')}</div>` : '';
+}
+
 const postH = (p) => {
   const o = ong(p.ong);
   if (!o) return '';
@@ -33,8 +55,9 @@ const postH = (p) => {
 
   const campaignProgress = c
     ? `<div class="prog">
-         <div class="prog-top"><b>${money(c.atual)}</b><span>arrecadados de ${money(c.meta)}</span><span class="pct">${pct}%</span></div>
-         <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><b style="width:${pct}%"></b></div>
+         <div class="prog-top"><b data-count="${c.atual}">${money(c.atual)}</b><span>arrecadados de ${money(c.meta)}</span><span class="pct">${pct}%</span></div>
+         <div class="bar anim" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><b style="--w:${pct}%"></b></div>
+         ${selosCampanha(c, pct)}
          ${c.limite ? `<div class="prog-bot">${lc('calendar', 14)}<span>até ${esc(c.limite)}</span></div>` : ''}
        </div>`
     : '';
@@ -43,7 +66,7 @@ const postH = (p) => {
   const longo = texto.length > 260;
 
   return `
-    <article class="card post v2" data-p="${p.id}">
+    <article class="card post v2" data-p="${p.id}" style="--h:${+o.h || 200}">
       <header class="ph">
         <a href="#/ong/${o.id}" class="ph-av" aria-label="Abrir perfil de ${esc(o.name)}">${av(o.name, o.h, 44, o.logo)}</a>
         <div class="ph-id">
@@ -56,7 +79,7 @@ const postH = (p) => {
           </div>
         </div>
         <div class="ph-side">
-          <span class="tag">${lc(tipoIcone(p), 14)}${postTag(p)}</span>
+          <span class="tag" title="${esc(postTag(p))}">${lc(tipoIcone(p), 14)}<span class="tag-t">${postTag(p)}</span></span>
           ${acaoBtn}
         </div>
       </header>
@@ -89,9 +112,11 @@ const postH = (p) => {
   const st = document.createElement('style');
   st.id = 'civvo-post-css';
   st.textContent = `
-    .card.post.v2{padding:0;border-radius:16px;overflow:hidden;border:1px solid rgba(127,127,127,.2);margin-bottom:18px;transition:box-shadow .2s ease,border-color .2s ease}
+    .card.post.v2{position:relative;padding:0;border-radius:16px;overflow:hidden;border:1px solid rgba(127,127,127,.2);margin-bottom:18px;transition:box-shadow .2s ease,border-color .2s ease}
     .card.post.v2:hover{box-shadow:0 10px 30px rgba(0,0,0,.28);border-color:rgba(127,127,127,.36)}
 
+    .card.post.v2::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;z-index:1;background:linear-gradient(90deg,hsl(var(--h,200) 60% 50%),hsl(calc(var(--h,200) + 40) 70% 62%));opacity:.9}
+    .card.post.v2 .camp-sels{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px}
     .card.post.v2 .ph{display:flex;align-items:center;gap:12px;padding:14px 16px}
     .card.post.v2 .ph-av{flex:none;display:inline-flex;border-radius:50%;line-height:0}
     .card.post.v2 .ph-id{flex:1;min-width:0}
@@ -181,6 +206,7 @@ async function likePost(id) {
   const n = p.likes;
 
   pintaLike(p, !l, n + (l ? -1 : 1));
+  if (!l) document.querySelectorAll('[data-lk="' + id + '"]').forEach((b) => motion.burst(b));
 
   try {
     const r = await API.curtirPost(id);
@@ -300,7 +326,7 @@ const cta = (p, o) => {
   if (c) {
     return c.status == 'ENCERRADA'
       ? `<span class="tag">${lc('circle-check', 14)} Campanha encerrada</span>`
-      : `<a class="btn sm" href="#/doar/${p.id}">${lc('heart', 16)} Ajudar</a>`;
+      : `<a class="btn sm ${c.meta && c.atual >= c.meta ? '' : 'pulse'}" href="#/doar/${p.id}">${lc('heart', 16)} Ajudar</a>`;
   }
   return `<a class="btn light sm" href="#/ong/${o.id}">${lc('building-2', 16)} Ver ONG</a>`;
 };
