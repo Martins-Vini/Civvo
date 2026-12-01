@@ -217,6 +217,7 @@ function dadosOng(p) {
     transp: p.nivel_transparencia || '',
     social: p.redes || {},
     userId: p.user_id ?? null /* USERS.id da ONG: é o id usado no chat */,
+    admin: !!p.is_admin /* perfil de administrador: selo laranja */,
   };
   if (p.chave_pix !== undefined) d.pix = p.chave_pix || '';
   if (p.endereco !== undefined) d.end = { cep: e.cep || '', estado: e.estado || '', rua: e.rua || '', bairro: e.bairro || '', cidade: e.cidade || '' };
@@ -388,7 +389,7 @@ function profile(name, h, bio, meta, sections, owner, social, cover, avatar, mom
     : corOk
     ? `style="background:${corOk}"`
     : 'style="background:linear-gradient(135deg,#2d4f61,#39677e)"'; /* capa padrão: azul do Civvo */
-  const verifiedBadge = (ONGS.find((x) => x.name == name) || {}).ver ? VER : '';
+  const verifiedBadge = selo(ONGS.find((x) => x.name == name));
   
   const metaHtml = meta
     .map((m) =>
@@ -442,6 +443,12 @@ function abrirHistoricoDoacoes() {
 }
 
 V.perfil = () => {
+  /* o admin tem perfil público próprio (ONGS_PROFILES com is_admin), igual ao da ONG */
+  if (ROLE == 'admin') {
+    return ME_ONG
+      ? V.ong(ME_ONG)
+      : shell('<div class="card emp" role="status">Carregando seu perfil…</div>', 'perfil', { rightCol: 0 });
+  }
   if (ROLE == 'ong') return V.ong(meOng().id);
 
   /* garante os dados salvos no banco (caso a carga junto com o feed tenha falhado) */
@@ -668,11 +675,12 @@ V.doador = (idParam) => {
   const cont = DOADOR_CONT[userId];
   if (!DEMO && (!cont || (!cont.carregando && Date.now() - cont.ts > 20000))) carregarContagensUsuario(userId);
 
-  const acts = souEu || ROLE == 'admin'
+  const acts = souEu
     ? ''
     : `<div class="acts">
       <button class="btn light sm" data-fo="${userId}" aria-pressed="${isFollowing}" onclick="seguirDoadorClick(${userId}, this)">${isFollowing ? 'Seguindo' : 'Seguir'}</button>
       <button class="btn ghost sm" onclick="chatAbrirComDoador(${userId}, '${esc(nome)}', '${esc(imgOk(d.avatar_url) || '')}')">Mensagem</button>
+      ${ROLE == 'admin' ? `<button class="btn ghost sm" style="color:var(--bad)" onclick="abrirModerarUsuario(${userId}, '${nomeSeguro(nome)}')">${lc('shield', 16)} Moderar</button>` : ''}
     </div>`;
 
   const metaDoador = [
@@ -733,6 +741,7 @@ V.ong = (id, sec = 'publicacoes') => {
          <button class="btn light sm" data-fo="${o.id}" aria-pressed="${f}" onclick="toggleSet(FOLLOW, ${o.id})">${f ? 'Seguindo' : 'Seguir'}</button>
          <button class="btn ghost sm" ${EB()} data-on="Candidatura enviada" data-off="Quero ser voluntário" aria-pressed="${v}" onclick="volunteer(${o.id}, null, this)">${v ? 'Candidatura enviada' : 'Quero ser voluntário'}</button>
          <button class="btn ghost sm" onclick="chatAbrirComOng(${o.id})">Mensagem</button>
+         ${ROLE == 'admin' && o.userId && !o.admin ? `<button class="btn ghost sm" style="color:var(--bad)" onclick="abrirModerarUsuario(${o.userId}, '${nomeSeguro(o.name)}')">${lc('shield', 16)} Moderar</button>` : ''}
        </div>`;
 
   const tabs = `<nav class="tabs" aria-label="Seções do perfil">${SECS.map(([k, n]) => `<a href="#/ong/${o.id}/${k}" class="${sec == k ? 'on' : ''}">${n}</a>`).join('')}</nav>`;

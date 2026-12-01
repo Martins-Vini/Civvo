@@ -14,6 +14,11 @@ const bump = (p, n) => {
 };
 
 const quem = () => {
+  if (ROLE == 'admin') {
+    const o = ONGS.find((x) => x.id == ME_ONG);
+    const nome = o ? o.name : ME_ADMIN?.nome_completo || 'Administração Civvo';
+    return { user: nome, nome, avatar: o && o.logo, h: o ? o.h : 200, admin: true };
+  }
   if (ROLE == 'ong') {
     const o = meOng();
     return { user: o.name, nome: o.name, avatar: o.logo, h: o.h };
@@ -32,6 +37,7 @@ const souAutorComentario = (c) => {
 
 // Dono da publicação (ONG): pode excluir qualquer comentário nela, mas nunca editar o de outra pessoa.
 const donoDoPostPodeExcluir = (pid) => {
+  if (ROLE == 'admin') return true; /* admin exclui qualquer comentário (pela rota de administração) */
   if (ROLE != 'ong') return false;
   const p = POSTS.find((x) => x.id == pid);
   if (!p) return false;
@@ -63,6 +69,7 @@ const comentarioDoBack = (c, pid) => ({
   h: 200,
   text: c.content,
   editado: !!c.is_edited,
+  admin: !!c.autor_is_admin,
   time: new Date(c.created_at).toLocaleDateString('pt-BR'),
 });
 
@@ -101,7 +108,8 @@ const nest = (pid, parent = null, d = 0) => {
       const marginLeft = Math.min(d, 3) * 18;
       const souDono = souAutorComentario(c);
       const podeExcluir = souDono || donoDoPostPodeExcluir(pid);
-      const podeDenunciar = !souDono;
+      const podeDenunciar = !souDono && ROLE != 'admin';
+      const podeOcultar = ROLE == 'admin' && !souDono;
       const estaEditando = EDITING_COMMENT == c.id;
 
       const corpoHtml = estaEditando
@@ -114,6 +122,7 @@ const nest = (pid, parent = null, d = 0) => {
            <div class="cm-acts" style="margin-top:2px">
              ${btnIcone('reply', 'Responder', `replyTo(${c.id})`)}
              ${souDono ? btnIcone('pencil', 'Editar', `iniciarEdicaoComentario(${c.id})`) : ''}
+             ${podeOcultar ? btnIcone('eye-off', 'Ocultar', `askHideComment(${c.id}, ${pid})`) : ''}
              ${podeExcluir ? btnIcone('trash-2', 'Excluir', `askDelComment(${c.id}, ${pid})`, 'bad') : ''}
              ${podeDenunciar ? btnIcone('flag', 'Denunciar', `openReportComment(${c.id}, ${pid})`, 'bad') : ''}
            </div>`;
@@ -122,7 +131,7 @@ const nest = (pid, parent = null, d = 0) => {
         <div class="cmt ${isRep}" style="margin-left:${marginLeft}px">
           ${av(c.nome || c.user, c.h || 200, 30, c.avatar)}
           <div class="cmb">
-            <b>${esc(c.nome || c.user)}</b> 
+            <b>${esc(c.nome || c.user)}</b>${c.admin ? VER_ADMIN : ''} 
             <small style="color:var(--mut)">${esc(dia(c.time))}</small>
             ${corpoHtml}
           </div>
@@ -183,7 +192,9 @@ async function delComment(id, pid, btn) {
   const ids = branch(id);
 
   const ok = await comEspera(btn, 'Excluindo…', async () => {
-    if (!DEMO) await window.CivvoApi.excluirComentario(pid, id);
+    if (!DEMO) {
+      await (ROLE == 'admin' ? window.CivvoApi.adminExcluirComentario(id) : window.CivvoApi.excluirComentario(pid, id));
+    }
 
     let removidos = 0;
     for (let i = COMMENTS.length - 1; i >= 0; i--) {
@@ -309,6 +320,7 @@ async function addComment(pid, btn) {
       h: w.h,
       text: t,
       editado: false,
+      admin: !!w.admin,
       time: new Date().toLocaleDateString('pt-BR'),
       pendente: !DEMO && (novoId == null || autorId == null),
     };
@@ -350,6 +362,7 @@ V.post = (id) => {
   const content = `
     <div class="top">
       <a class="btn light sm" href="#/feed">← Feed</a>
+      ${ROLE == 'admin' ? `<button class="btn ghost sm" style="color:var(--bad)" onclick="admConfirmarExcluirPost(${p.id})">${lc('trash-2', 16)} Excluir publicação</button>` : ''}
     </div>
     ${postH(p)}
     <div class="card" style="padding:16px">

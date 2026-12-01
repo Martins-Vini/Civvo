@@ -4,6 +4,7 @@ let PAINEL_ABA = 'demandas';
 
 function setPainelAba(aba) {
   if (PAINEL_ABA == aba) return;
+  if (PAINEL_ABA == 'financas' && typeof destruirGraficosFinancas == 'function') destruirGraficosFinancas();
   PAINEL_ABA = aba;
   go();
 }
@@ -527,6 +528,265 @@ function painelRecursosHtml() {
 }
 
 /* ============================================================
+   FINANÇAS
+   ============================================================ */
+
+let FIN_PERIODO = periodoDoMes();
+let FIN_RESUMO = null;
+let FIN_SERIE = null;
+let FIN_CATEGORIAS = null;
+let FIN_ORIGENS = null;
+let FIN_LANCAMENTOS = null;
+let FIN_PROMISE = null;
+let FIN_ERRO = '';
+let FIN_CHARTS = {}; // guarda as instâncias do Chart.js, para destruir antes de redesenhar
+
+function periodoDoMes(offsetMeses = 0) {
+  const hoje = new Date();
+  const base = new Date(hoje.getFullYear(), hoje.getMonth() + offsetMeses, 1);
+  return {
+    inicio: new Date(base.getFullYear(), base.getMonth(), 1).toISOString().slice(0, 10),
+    fim: new Date(base.getFullYear(), base.getMonth() + 1, 0).toISOString().slice(0, 10),
+  };
+}
+
+function carregarFinancas() {
+  if (FIN_PROMISE) return FIN_PROMISE;
+  const { inicio, fim } = FIN_PERIODO;
+
+  FIN_PROMISE = Promise.all([
+    API.financasResumo(inicio, fim),
+    API.financasSerie(inicio, fim),
+    API.financasSaidasPorCategoria(inicio, fim),
+    API.financasEntradasPorOrigem(inicio, fim),
+    API.financasLancamentos(inicio, fim),
+  ])
+    .then(([resumo, serie, categorias, origens, lancamentos]) => {
+      FIN_RESUMO = resumo;
+      FIN_SERIE = serie;
+      FIN_CATEGORIAS = categorias;
+      FIN_ORIGENS = origens;
+      FIN_LANCAMENTOS = lancamentos;
+      FIN_ERRO = '';
+    })
+    .catch((e) => {
+      FIN_ERRO = (e.name == 'ApiError' && e.message) || 'Não foi possível carregar os dados financeiros.';
+    })
+    .finally(() => {
+      FIN_PROMISE = null;
+      go();
+    });
+
+  return FIN_PROMISE;
+}
+
+function recarregarFinancas() {
+  FIN_RESUMO = FIN_SERIE = FIN_CATEGORIAS = FIN_ORIGENS = FIN_LANCAMENTOS = null;
+  carregarFinancas();
+}
+
+function setPeriodoFinancas(tipo) {
+  if (tipo == 'mes') FIN_PERIODO = periodoDoMes(0);
+  else if (tipo == 'trimestre') FIN_PERIODO = { inicio: periodoDoMes(-2).inicio, fim: periodoDoMes(0).fim };
+  else FIN_PERIODO = { inicio: `${new Date().getFullYear()}-01-01`, fim: `${new Date().getFullYear()}-12-31` };
+  recarregarFinancas();
+}
+
+function abrirNovoLancamento(tipoSugerido) {
+  openModal(
+    `<h3>Novo lançamento</h3>
+     <div class="seg">
+       <button type="button" class="${tipoSugerido == 'RECEITA' ? 'on' : ''}" onclick="setTipoLanc('RECEITA', this)">Receita</button>
+       <button type="button" class="${tipoSugerido == 'DESPESA' ? 'on' : ''}" onclick="setTipoLanc('DESPESA', this)">Despesa</button>
+     </div>
+     <input type="hidden" id="lTipo" value="${tipoSugerido}">
+     <label for="lCat" style="margin-top:14px">Categoria</label>
+     <input id="lCat" class="in" maxlength="100" placeholder="Ex: Aluguel, Doação em espécie, Transporte…">
+     <label for="lValor">Valor (R$)</label>
+     <input id="lValor" class="in" type="number" min="0.01" step="0.01" placeholder="0,00">
+     <label for="lData">Data</label>
+     <input id="lData" class="in" type="date" value="${new Date().toISOString().slice(0, 10)}">
+     <label for="lDesc">Descrição (opcional)</label>
+     <textarea id="lDesc" class="in" rows="2"></textarea>
+     <p class="dn-err" id="lErr" role="alert"></p>
+     <button class="btn full" onclick="salvarLancamento(this)">Salvar</button>`,
+    'Novo lançamento'
+  );
+}
+
+function setTipoLanc(tipo, btn) {
+  $('#lTipo').value = tipo;
+  btn.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b == btn));
+}
+
+async function salvarLancamento(btn) {
+  const categoria = $('#lCat').value.trim();
+  const valor = +$('#lValor').value;
+  const e = $('#lErr');
+  if (!categoria) {
+    e.textContent = 'Informe a categoria.';
+    return;
+  }
+  if (!(valor > 0)) {
+    e.textContent = 'Informe um valor maior que zero.';
+    return;
+  }
+
+  const payload = {
+    tipo: $('#lTipo').value,
+    categoria,
+    valor,
+    data_transacao: $('#lData').value,
+    descricao: $('#lDesc').value.trim(),
+  };
+
+  const ok = await comEspera(btn, 'Salvando…', () => API.criarLancamentoFinanceiro(payload));
+  if (!ok) return;
+  closeModal();
+  toast('Lançamento registrado.');
+  recarregarFinancas();
+}
+
+function confirmarExcluirLancamento(lid) {
+  openModal(
+    `<h3>Excluir lançamento?</h3>
+     <p style="margin:8px 0 16px">Esta ação não pode ser desfeita.</p>
+     <button class="btn full" style="background:var(--bad)" onclick="excluirLancamentoConfirmado(${lid}, this)">Excluir definitivamente</button>`,
+    'Excluir lançamento'
+  );
+}
+
+async function excluirLancamentoConfirmado(lid, btn) {
+  const ok = await comEspera(btn, 'Excluindo…', () => API.excluirLancamentoFinanceiro(lid));
+  if (!ok) return;
+  closeModal();
+  toast('Lançamento excluído.');
+  recarregarFinancas();
+}
+
+function lancamentoRowHtml(l) {
+  const despesa = l.tipo == 'DESPESA';
+  return `
+    <div class="frow">
+      <span class="tag ${despesa ? 'bad' : ''}">${despesa ? 'Despesa' : 'Receita'}</span>
+      <div class="finfo">
+        <b>${esc(l.categoria)}</b>
+        ${l.descricao ? `<small>${esc(l.descricao)}</small>` : ''}
+      </div>
+      <b style="color:${despesa ? '#d9534f' : '#3b9c6d'}">${despesa ? '−' : '+'} ${money(l.valor)}</b>
+      <small style="color:var(--mut)">${dia(l.data_transacao)}</small>
+      <button class="lk" style="color:var(--bad)" onclick="confirmarExcluirLancamento(${l.id})">Excluir</button>
+    </div>
+  `;
+}
+
+function destruirGraficosFinancas() {
+  Object.values(FIN_CHARTS).forEach((c) => c && c.destroy());
+  FIN_CHARTS = {};
+}
+
+/* roda depois que o HTML já está no DOM (setTimeout dentro de painelFinancasHtml garante isso) */
+function desenharGraficosFinancas() {
+  if (typeof Chart === 'undefined') return; // Chart.js ainda carregando (script "defer"): tenta de novo no próximo render
+  destruirGraficosFinancas();
+
+  const serieEl = $('#graf-serie');
+  if (serieEl && FIN_SERIE) {
+    FIN_CHARTS.serie = new Chart(serieEl, {
+      type: 'line',
+      data: {
+        labels: FIN_SERIE.map((d) => dia(d.dia)),
+        datasets: [
+          { label: 'Entradas', data: FIN_SERIE.map((d) => d.entradas), borderColor: '#3b9c6d', backgroundColor: '#3b9c6d33', tension: 0.3 },
+          { label: 'Saídas', data: FIN_SERIE.map((d) => d.saidas), borderColor: '#d9534f', backgroundColor: '#d9534f33', tension: 0.3 },
+        ],
+      },
+      options: { responsive: true, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true } } },
+    });
+  }
+
+  const catEl = $('#graf-categorias');
+  if (catEl && FIN_CATEGORIAS) {
+    FIN_CHARTS.categorias = FIN_CATEGORIAS.length
+      ? new Chart(catEl, {
+          type: 'doughnut',
+          data: {
+            labels: FIN_CATEGORIAS.map((c) => c.categoria),
+            datasets: [{ data: FIN_CATEGORIAS.map((c) => c.total), backgroundColor: ['#39677e', '#6fc3e8', '#d4a017', '#d9534f', '#3b9c6d', '#8a63d2', '#e07a5f'] }],
+          },
+          options: { responsive: true, plugins: { legend: { position: 'bottom' } } },
+        })
+      : null;
+  }
+
+  const origEl = $('#graf-origens');
+  if (origEl && FIN_ORIGENS) {
+    FIN_CHARTS.origens = new Chart(origEl, {
+      type: 'bar',
+      data: {
+        labels: FIN_ORIGENS.map((o) => o.origem),
+        datasets: [{ label: 'Total', data: FIN_ORIGENS.map((o) => o.total), backgroundColor: '#39677e' }],
+      },
+      options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
+    });
+  }
+}
+
+function painelFinancasHtml() {
+  if (FIN_RESUMO === null) {
+    if (!FIN_PROMISE) carregarFinancas();
+    return '<p class="emp">Carregando dados financeiros…</p>';
+  }
+  if (FIN_ERRO) {
+    return `<div class="card emp">${esc(FIN_ERRO)}
+      <button class="btn sm light" style="margin-left:8px" onclick="FIN_ERRO='';carregarFinancas();go()">Tentar de novo</button>
+    </div>`;
+  }
+
+  const r = FIN_RESUMO;
+  const variacaoHtml =
+    r.variacao_percentual == null
+      ? ''
+      : `<small style="color:${r.variacao_percentual >= 0 ? '#3b9c6d' : '#d9534f'}">${r.variacao_percentual >= 0 ? '▲' : '▼'} ${Math.abs(r.variacao_percentual).toFixed(1)}% vs período anterior</small>`;
+
+  /* o <canvas> só existe no DOM depois que esta string virar innerHTML; setTimeout(.., 0) adia
+     a criação dos gráficos para o próximo tick, quando o navegador já aplicou o HTML */
+  setTimeout(desenharGraficosFinancas, 0);
+
+  return `
+    <div class="dtop">
+      <div class="seg">
+        <button type="button" onclick="setPeriodoFinancas('mes')">Este mês</button>
+        <button type="button" onclick="setPeriodoFinancas('trimestre')">Últimos 3 meses</button>
+        <button type="button" onclick="setPeriodoFinancas('ano')">Este ano</button>
+      </div>
+      <div>
+        <button class="btn light sm" onclick="abrirNovoLancamento('RECEITA')">+ Receita</button>
+        <button class="btn light sm" onclick="abrirNovoLancamento('DESPESA')">+ Despesa</button>
+      </div>
+    </div>
+
+    <div class="fcards">
+      <div class="fcard"><small>Saldo total</small><b>${money(r.saldo_geral)}</b></div>
+      <div class="fcard"><small>Entradas no período</small><b style="color:#3b9c6d">${money(r.entradas)}</b>${variacaoHtml}</div>
+      <div class="fcard"><small>Saídas no período</small><b style="color:#d9534f">${money(r.saidas)}</b></div>
+      <div class="fcard"><small>Doações aprovadas</small><b>${money(r.doacoes)}</b></div>
+    </div>
+
+    <div class="fgrid">
+      <div class="card" style="padding:16px"><h4>Entradas × Saídas</h4><canvas id="graf-serie" height="220"></canvas></div>
+      <div class="card" style="padding:16px"><h4>Saídas por categoria</h4><canvas id="graf-categorias" height="220"></canvas></div>
+      <div class="card" style="padding:16px"><h4>Entradas por origem</h4><canvas id="graf-origens" height="220"></canvas></div>
+    </div>
+
+    <div class="card" style="padding:16px;margin-top:16px">
+      <h4>Lançamentos do período</h4>
+      <div class="flist">${FIN_LANCAMENTOS.map(lancamentoRowHtml).join('') || '<p class="emp">Nenhum lançamento manual neste período.</p>'}</div>
+    </div>
+  `;
+}
+
+/* ============================================================
    TELA PRINCIPAL
    ============================================================ */
 
@@ -547,7 +807,7 @@ V.painel = () => {
   let corpo;
   if (PAINEL_ABA == 'demandas') corpo = painelDemandasHtml();
   else if (PAINEL_ABA == 'recursos') corpo = painelRecursosHtml();
-  else corpo = '<div class="card emp">Finanças chega na próxima atualização.</div>';
+  else corpo = painelFinancasHtml();
 
   const content = `
     <div class="top"><h1>Painel de gestão</h1></div>
@@ -592,6 +852,21 @@ V.painel = () => {
 
     .mhist-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid rgba(127,127,127,.14)}
     .mhist-row:last-child{border-bottom:0}
+
+    .fcards{display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:14px;margin-bottom:18px}
+    .fcard{border:1px solid rgba(127,127,127,.2);border-radius:12px;padding:16px}
+    .fcard small{display:block;color:var(--mut);margin-bottom:4px}
+    .fcard b{font-size:22px;display:block}
+    .fcard small:last-child{margin-top:4px;font-weight:600}
+
+    .fgrid{display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:16px}
+    .fgrid h4{margin:0 0 12px}
+
+    .flist{display:flex;flex-direction:column;gap:2px}
+    .frow{display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid rgba(127,127,127,.14);flex-wrap:wrap}
+    .frow:last-child{border-bottom:0}
+    .finfo{flex:1;min-width:140px}
+    .finfo small{display:block;color:var(--mut)}
   `;
   document.head.appendChild(st);
 })();

@@ -19,12 +19,23 @@ const NAV = {
     ['perfil', 'user', 'Perfil', () => !DEMO && typeof pendenciasOng == 'function' && pendenciasOng().length > 0],
     ['config', 'gear', 'Config'],
   ],
+  /* o admin faz tudo que a ONG e o doador fazem (feed, busca, chat, perfil), mais o painel de moderação */
   admin: [
-    ['admin', 'dash', 'Admin'],
+    ['feed', 'home', 'Feed'],
+    ['buscar', 'search', 'Buscar'],
+    ['chats', 'chat', 'Chats', () => !DEMO && typeof chatNaoLidas == 'function' && chatNaoLidas() > 0],
     ['avisos', 'bell', 'Avisos'],
+    ['admin', 'dash', 'Admin'],
+    ['perfil', 'user', 'Perfil'],
     ['config', 'gear', 'Config'],
   ],
 };
+
+/* Selo de administrador (laranja). Use selo(ong) onde hoje aparece o selo azul de verificada:
+   ele devolve o laranja se for admin, o azul se for ONG verificada, ou vazio. */
+const VER_ADMIN = `<span class="ver-adm" title="Administrador Civvo" aria-label="Administrador Civvo (verificado)" style="display:inline-flex;vertical-align:-3px;margin-left:4px"><svg width="18" height="18" viewBox="0 0 24 24" fill="#f97316" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></svg></span>`;
+
+const selo = (o) => (o && o.admin ? VER_ADMIN : o && o.ver ? VER : '');
 
 function setRole(r) {
   ROLE = r;
@@ -103,18 +114,20 @@ function shell(inner, on, { rightCol = 1, wide = 0 } = {}) {
     )
     .join('');
 
-  const createBtn = ROLE == 'ong' 
-    ? `<button class="tb-plus" onclick="openCreate()" aria-label="Criar conteúdo">${ic('plus')}</button>` 
+  /* ONG cria os 4 tipos; o admin cria só tweet (e Momentos) */
+  const criar = ROLE == 'admin' ? 'abrirTweetAdmin()' : 'openCreate()';
+  const podeCriar = ROLE == 'ong' || ROLE == 'admin';
+
+  const createBtn = podeCriar
+    ? `<button class="tb-plus" onclick="${criar}" aria-label="Criar conteúdo">${ic('plus')}</button>` 
     : '';
 
-  /* botão grande "Criar conteúdo" na lateral (só ONG); no celular continua o "+" da barra superior */
-  const sideCreate = ROLE == 'ong'
-    ? `<button class="nav side-create" onclick="openCreate()" aria-label="Criar conteúdo">${ic('plus')}<span>Criar conteúdo</span></button>`
+  /* botão grande "Criar conteúdo" na lateral (ONG e admin); no celular continua o "+" da barra superior */
+  const sideCreate = podeCriar
+    ? `<button class="nav side-create" onclick="${criar}" aria-label="Criar conteúdo">${ic('plus')}<span>Criar conteúdo</span></button>`
     : '';
 
-  const chatBtn = ROLE != 'admin' 
-    ? `<a class="tb-m ${on == 'chats' ? 'on' : ''}" href="#/chats" aria-label="Mensagens">${ic('chat')}${!DEMO && typeof chatNaoLidas == 'function' && chatNaoLidas() > 0 ? '<i class="dot" aria-hidden="true"></i>' : ''}</a>` 
-    : '';
+  const chatBtn = `<a class="tb-m ${on == 'chats' ? 'on' : ''}" href="#/chats" aria-label="Mensagens">${ic('chat')}${!DEMO && typeof chatNaoLidas == 'function' && chatNaoLidas() > 0 ? '<i class="dot" aria-hidden="true"></i>' : ''}</a>`;
 
   const rightColHtml = rightCol 
     ? `<aside class="right" aria-label="Sugestões">${sugest()}</aside>` 
@@ -221,7 +234,7 @@ function sugest() {
         <div class="sg">
           <a href="#/ong/${o.id}" aria-label="Ver perfil de ${esc(o.name)}">${av(o.name, o.h, 38)}</a>
           <div>
-            <a href="#/ong/${o.id}" style="color:inherit;text-decoration:none">${esc(o.name)}</a>
+            <a href="#/ong/${o.id}" style="color:inherit;text-decoration:none">${esc(o.name)}${selo(o)}</a>
             <small>${esc(o.cat)}</small>
           </div>
           <button class="btn light sm ${isFollowing ? 'following' : ''}" data-fo="${o.id}" aria-pressed="${isFollowing}" onclick="seguirOngClick(${o.id}, this)">
@@ -275,13 +288,23 @@ const BN = {
     'perfil',
   ],
   admin: [
-    ['avisos', 'bell', 'Avisos'], 
-    'admin', 
-    ['config', 'gear', 'Config']
+    ['buscar', 'search', 'Buscar'],
+    ['admin', 'dash', 'Admin'],
+    'feed',
+    ['avisos', 'bell', 'Avisos'],
+    'perfil',
   ],
 };
 
 const MY = () => {
+  if (ROLE == 'admin') {
+    const o = ONGS.find((x) => x.id == ME_ONG);
+    return {
+      n: o ? o.name : ME_ADMIN?.nome_completo || 'Administração',
+      h: o ? o.h : 200,
+      s: o && imgOk(o.logo)
+    };
+  }
   if (ROLE == 'ong') {
     const o = ONGS.find((x) => x.id == ME_ONG) || ONGS[0];
     return { 

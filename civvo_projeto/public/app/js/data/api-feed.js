@@ -35,6 +35,7 @@ const adaptApi = {
     certidoes: {},
     h: (r.ong_id * 70) % 360,
     ver: false,
+    admin: !!r.ong_is_admin, /* selo laranja: o feed/busca precisam devolver ong_is_admin (ONGS_PROFILES.is_admin) */
   }),
 
   momento: (r) => ({
@@ -62,6 +63,8 @@ const adaptApi = {
       comments: +(r.total_comments ?? r.comments_count ?? r.comments) || 0,
       liked,
       edited: !!r.is_edited,
+      tweet: r.type == 'TWEET',
+      videos: (r.media || []).filter((m) => m.media_type == 'VIDEO').map((m) => imgOk(m.file_url) || m.file_url).filter(Boolean),
       time: tempoRelativo(r.created_at),
       boosted: ativoImpulso,
       boostEnd: r.boosted_until ? dia(r.boosted_until) : '',
@@ -100,6 +103,13 @@ function aplicarFeedReal(feed, curtidas, candidaturas, momentos = []) {
     if (!porId.has(String(r.ong_id))) porId.set(String(r.ong_id), adaptApi.ong(r));
   });
   if (meu) porId.set(String(meu.id), Object.assign(meu, porId.get(String(meu.id)) || {}));
+  /* o admin ainda sem publicações não vem no feed: cria o perfil dele para o #/perfil funcionar */
+  if (ROLE == 'admin' && ME_ONG != null && !porId.has(String(ME_ONG))) {
+    porId.set(String(ME_ONG), {
+      ...adaptApi.ong({ ong_id: ME_ONG, ong_nome: ME_ADMIN?.nome_completo || 'Administração Civvo' }),
+      admin: true,
+    });
+  }
 
   ONGS.length = 0;
   ONGS.push(...porId.values());
@@ -143,7 +153,7 @@ function aplicarFeedReal(feed, curtidas, candidaturas, momentos = []) {
 
 async function buscarFeedReal() {
   const opcional = (p) => p.catch(() => []);
-  const [feed, curtidas, candidaturas, momentos, seguidas, vistos, meuPerfil, doacoes, seguindoLista] = await Promise.all([
+  const [feed, curtidas, candidaturas, momentos, seguidas, vistos, meuPerfil, doacoes, seguindoLista, adminEu] = await Promise.all([
     API.listarFeed(),
     opcional(API.historicoCurtidas()),
     ROLE == 'doador' ? opcional(API.historicoVoluntariado()) : Promise.resolve([]),
@@ -152,10 +162,17 @@ async function buscarFeedReal() {
     opcional(API.momentosVistos()),
     ROLE == 'admin' ? Promise.resolve(null) : opcional(API.meuPerfil()),
     ROLE == 'doador' ? opcional(API.minhasDoacoes()) : Promise.resolve([]),
-    ROLE == 'admin' ? Promise.resolve([]) : opcional(API.minhaListaSeguindo()),
+    opcional(API.minhaListaSeguindo()),
+    ROLE == 'admin' ? opcional(API.adminMe()) : Promise.resolve(null),
   ]);
 
   if (!Array.isArray(feed)) throw new Error('Resposta inesperada do servidor.');
+
+  /* quem é o admin logado e qual é o perfil público dele (definido antes de montar o feed) */
+  if (ROLE == 'admin' && adminEu && !Array.isArray(adminEu)) {
+    ME_ADMIN = adminEu;
+    if (adminEu.ong_profile_id != null) ME_ONG = adminEu.ong_profile_id;
+  }
 
   const lista = (x) => (Array.isArray(x) ? x : []);
   aplicarFeedReal(feed, lista(curtidas), lista(candidaturas), lista(momentos));

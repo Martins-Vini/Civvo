@@ -136,9 +136,6 @@ export const contagensOng = (ongId) => doGet(`/followers/ong/${id(ongId)}/contag
 /* tipo: 'seguidores' | 'seguindo' */
 export const listaOng = (ongId, tipo) => doGet(`/followers/ong/${id(ongId)}/${id(tipo)}`);
 export const minhaListaSeguindo = () => doGet('/followers/me/seguindo');
-/* seguidores/seguindo de qualquer usuário pelo USERS.id (perfil do doador) */
-export const contagensUsuario = (userId) => doGet(`/followers/user/${id(userId)}/contagens`);
-export const listaUsuario = (userId, tipo) => doGet(`/followers/user/${id(userId)}/${id(tipo)}`);
 
 /* ---- Notificações ---- */
 export const listarNotificacoes = () => doGet('/notificacoes');
@@ -182,6 +179,16 @@ export const movimentarRecurso = (itemId, payload) => doEnvio('POST', `/resource
 export const historicoRecurso = (itemId) => doGet(`/resources/${id(itemId)}/historico`).then((r) => r.movimentos || []);
 export const excluirRecurso = (itemId) => doEnvio('DELETE', `/resources/${id(itemId)}`);
 
+/* ---- Painel de gestão: Finanças ---- */
+const periodoQS = (inicio, fim) => `?inicio=${encodeURIComponent(inicio || '')}&fim=${encodeURIComponent(fim || '')}`;
+export const financasResumo = (inicio, fim) => doGet(`/financas/resumo${periodoQS(inicio, fim)}`);
+export const financasSerie = (inicio, fim) => doGet(`/financas/serie${periodoQS(inicio, fim)}`).then((r) => r.serie || []);
+export const financasSaidasPorCategoria = (inicio, fim) => doGet(`/financas/saidas-por-categoria${periodoQS(inicio, fim)}`).then((r) => r.categorias || []);
+export const financasEntradasPorOrigem = (inicio, fim) => doGet(`/financas/entradas-por-origem${periodoQS(inicio, fim)}`).then((r) => r.origens || []);
+export const financasLancamentos = (inicio, fim) => doGet(`/financas/lancamentos${periodoQS(inicio, fim)}`).then((r) => r.lancamentos || []);
+export const criarLancamentoFinanceiro = (payload) => doEnvio('POST', '/financas/lancamentos', payload).then((r) => r.lancamento);
+export const excluirLancamentoFinanceiro = (lancamentoId) => doEnvio('DELETE', `/financas/lancamentos/${id(lancamentoId)}`);
+
 /* ---- ONG ---- */
 export const perfilOng = () => doGet('/ong/perfil');
 export const principaisDoadoresOng = () => doGet('/ong/principais-doadores').then((r) => r.doadores || []);
@@ -202,11 +209,6 @@ export const chatGarantirConversa = (receiverId) => doEnvio('POST', '/chat/conve
 export const chatListarConversas = () => doGet('/chat/conversations');
 export const chatListarMensagens = (conversationId) => doGet(`/chat/conversations/${id(conversationId)}/messages`);
 export const chatMarcarLida = (conversationId) => doEnvio('PUT', `/chat/conversations/${id(conversationId)}/read`);
-/* quem recebeu o pedido de conversa aceita (antes esta função não existia e aceitar dava erro) */
-export const chatAceitarConversa = (conversationId) => doEnvio('PUT', `/chat/conversations/${id(conversationId)}/aceitar`);
-/* privacidade da presença: { ocultarPresenca } (quem oculta não mostra nem vê "online / visto por último") */
-export const chatPrivacidade = () => doGet('/chat/privacidade');
-export const chatDefinirPrivacidade = (ocultarPresenca) => doEnvio('PUT', '/chat/privacidade', { ocultarPresenca: !!ocultarPresenca });
 /* FormData: file → { url, name, size } */
 /* Upload com barra de progresso (fetch não informa o progresso do envio; por isso XMLHttpRequest).
    onProgress(0..100). Devolve { url, name, size }. */
@@ -248,11 +250,33 @@ export function chatEnviarArquivo(formData, onProgress) {
 }
 
 /* ---- Admin ---- */
-export const listarDenuncias = () => doGet('/admin/denuncias');
 export const STATUS_DENUNCIA = ['PENDENTE', 'ANALISADO', 'IGNORADO'];
-export const atualizarDenuncia = (denunciaId, status) => {
-    if (!STATUS_DENUNCIA.includes(status)) {
-        return Promise.reject(new ApiError(`Status de denúncia inválido: ${status}.`, 400));
-    }
-    return doEnvio('PUT', `/admin/denuncias/${id(denunciaId)}`, { status });
-};
+const statusInvalido = (status) =>
+    STATUS_DENUNCIA.includes(status) ? null : Promise.reject(new ApiError(`Status de denúncia inválido: ${status}.`, 400));
+
+export const adminMe = () => doGet('/admin/me');
+
+/* denúncias de publicações e de comentários */
+export const listarDenuncias = () => doGet('/admin/denuncias');
+export const atualizarDenuncia = (denunciaId, status) =>
+    statusInvalido(status) || doEnvio('PUT', `/admin/denuncias/${id(denunciaId)}`, { status });
+export const listarDenunciasComentarios = () => doGet('/admin/denuncias/comentarios');
+export const atualizarDenunciaComentario = (denunciaId, status) =>
+    statusInvalido(status) || doEnvio('PUT', `/admin/denuncias/comentarios/${id(denunciaId)}`, { status });
+
+/* perfis: status = '' | 'MODERADOS'; tipo = '' | 'ONG' | 'DOADOR' */
+export const adminListarUsuarios = ({ q = '', tipo = '', status = '' } = {}) =>
+    doGet(`/admin/usuarios?q=${encodeURIComponent(q)}&tipo=${encodeURIComponent(tipo)}&status=${encodeURIComponent(status)}`).then((r) => r.usuarios || []);
+/* payload: { acao: 'OCULTAR' | 'SUSPENDER' | 'RESTAURAR', duracao_horas: número | null (permanente), motivo } */
+export const adminModerarUsuario = (userId, payload) => doEnvio('POST', `/admin/usuarios/${id(userId)}/moderar`, payload);
+export const adminExcluirUsuario = (userId) => doEnvio('DELETE', `/admin/usuarios/${id(userId)}`);
+
+/* publicações e comentários */
+export const adminExcluirPost = (postId) => doEnvio('DELETE', `/admin/posts/${id(postId)}`);
+export const adminExcluirComentario = (commentId) => doEnvio('DELETE', `/admin/comentarios/${id(commentId)}`);
+export const adminOcultarComentario = (commentId, duracaoHoras = null) =>
+    doEnvio('POST', `/admin/comentarios/${id(commentId)}/ocultar`, { duracao_horas: duracaoHoras });
+export const adminMostrarComentario = (commentId) => doEnvio('POST', `/admin/comentarios/${id(commentId)}/mostrar`);
+
+/* tweet do admin: { caption, media: [{ url, type: 'IMAGE' | 'VIDEO' }] } */
+export const adminCriarTweet = (payload) => doEnvio('POST', '/admin/tweets', payload);
