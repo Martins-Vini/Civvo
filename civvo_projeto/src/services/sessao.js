@@ -22,9 +22,9 @@ export function limparSessao() {
   sessionStorage.removeItem(CHAVE);
 }
 
-/* Primeira tela depois do login. */
-export function rotaInicial(sessao) {
-  return sessao?.perfil === PERFIS.ADMIN ? '#/admin' : '#/feed';
+/* Primeira tela depois do login: todos (inclusive o admin) começam no feed. O painel fica em #/admin. */
+export function rotaInicial() {
+  return '#/feed';
 }
 
 /* Lê o payload de um JWT (token do back ou credential do Google). Só decodifica: quem valida a assinatura é o back. */
