@@ -29,9 +29,20 @@
     /* diálogo no feed: sem banner, com faixa laranja do operador */
     .dlg{box-shadow:inset 3px 0 0 #f97316}
     .dlg .pm-default{display:none}
-    .dlg-vid{display:grid;gap:8px;padding:6px 16px 10px}
+    .dlg-vid{display:grid;gap:8px;padding:0 18px 10px}
     .dlg-vid video{width:100%;max-height:520px;border-radius:12px;background:#000;display:block}
-    .dlg-txt{white-space:pre-wrap;word-break:break-word}
+    .dlg-txt{white-space:pre-wrap;word-break:break-word;font-size:17px;line-height:1.5;padding:2px 18px 12px;cursor:pointer}
+    .dlg-h{display:flex;align-items:center;gap:12px;padding:16px 18px 10px}
+    .dlg-who{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+    .dlg-who a{color:inherit;text-decoration:none}
+    .dlg-who small{color:var(--mut)}
+    .dlg-tools{display:flex;align-items:center;gap:2px}
+    .dlg-acts{display:flex;align-items:center;gap:6px;padding:8px 14px 14px}
+    .dlg-img{display:grid;gap:4px;margin:0 18px 10px;border-radius:14px;overflow:hidden}
+    .dlg-img.n1{grid-template-columns:1fr}
+    .dlg-img:not(.n1){grid-template-columns:1fr 1fr}
+    .dlg-img img{width:100%;height:100%;object-fit:cover;display:block;cursor:pointer;max-height:420px;aspect-ratio:16/10}
+    .dlg-img.n1 img{aspect-ratio:auto;max-height:520px}
     .dg-prev{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin-top:10px}
     .dg-it{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#000}
     .dg-it img,.dg-it video{width:100%;height:100%;object-fit:cover;display:block}
@@ -514,58 +525,109 @@ async function admPublicarDialogo(btn) {
   location.hash = '#/feed';
 }
 
-/* Card do feed: publicações comuns usam o postH original; o diálogo do admin reaproveita o mesmo card
-   (curtir, comentar, compartilhar, denunciar), mas sem o banner de sigla, com selo, texto com links e vídeos. */
+/* Editar o texto do diálogo (só o dono ou um SUPER ADMIN; o servidor confere) */
+function abrirEditarDialogo(id) {
+  const p = POSTS.find((x) => x.id == id);
+  if (!p) return;
+  openModal(
+    `<h3 class="md-h">${lc('pencil', 20)} Editar diálogo</h3>
+     <label class="adm-lab" for="dgEdTxt">Texto</label>
+     <textarea id="dgEdTxt" class="in" rows="6" maxlength="2000">${esc(p.text || '')}</textarea>
+     <p class="dn-err" id="dgEdErr" role="alert"></p>
+     <button class="btn full" onclick="admSalvarDialogo(${Number(id)}, this)">Salvar</button>`,
+    'Editar diálogo'
+  );
+  $('#dgEdTxt')?.focus();
+}
+
+async function admSalvarDialogo(id, btn) {
+  const p = POSTS.find((x) => x.id == id);
+  const texto = ($('#dgEdTxt')?.value || '').trim();
+  const err = $('#dgEdErr');
+  err.textContent = '';
+
+  const ok = await comEspera(btn, 'Salvando…', async () => {
+    try {
+      await API.adminEditarDialogo(id, texto);
+    } catch (e) {
+      err.textContent = msgErro(e, 'Não foi possível salvar.');
+      throw e;
+    }
+  });
+  if (!ok) return;
+
+  if (p) {
+    p.text = texto;
+    p.edited = true;
+  }
+  closeModal();
+  toast('Diálogo atualizado.');
+  go();
+}
+
+/* Card do feed. Publicações comuns usam o postH original (para o admin, sem os botões de doar, voluntário e chat).
+   O diálogo do admin é desenhado aqui como um post de rede social: foto pequena, nome com selo, texto, mídia e
+   ações. Curtir, comentar e compartilhar vêm do próprio card original, para continuarem funcionando. */
 function postItem(p) {
   const html = postH(p);
-  if (!p || !p.dialogo) return html;
+  if (!p || (!p.dialogo && ROLE != 'admin')) return html;
 
   const molde = document.createElement('template');
   molde.innerHTML = html.trim();
   const raiz = molde.content.firstElementChild;
   if (!raiz) return html;
-  raiz.classList.add('dlg');
 
-  const proprio = (e) => [...e.childNodes].filter((n) => n.nodeType == 3).map((n) => n.textContent).join('').replace(/\s+/g, ' ').trim();
-  const todos = [...raiz.querySelectorAll('*')];
-  const achar = (txt) => (txt ? todos.find((e) => proprio(e) == txt) : null);
-  const trocarTexto = (e, de, para) => {
-    const n = [...e.childNodes].find((x) => x.nodeType == 3 && x.textContent.includes(de));
-    if (n) n.textContent = n.textContent.replace(de, para);
-  };
-
-  const o = ong(p.ong);
-
-  /* nome com o selo laranja */
-  const nome = o && achar(String(o.name).replace(/\s+/g, ' ').trim());
-  if (nome && !raiz.querySelector('.ver-adm')) nome.insertAdjacentHTML('beforeend', VER_ADMIN);
-
-  /* etiqueta e botão do perfil */
-  const etiqueta = achar('Publicação');
-  if (etiqueta) trocarTexto(etiqueta, 'Publicação', 'Diálogo');
-  const verOng = achar('Ver ONG');
-  if (verOng) trocarTexto(verOng, 'Ver ONG', 'Ver perfil');
-
-  /* texto com links clicáveis */
-  const texto = String(p.text || '');
-  const legenda = achar(texto.replace(/\s+/g, ' ').trim());
-  if (legenda) {
-    legenda.classList.add('dlg-txt');
-    legenda.innerHTML = linkificar(texto);
+  if (!p.dialogo) {
+    raiz.querySelectorAll('a[href^="#/doar"], [onclick*="volunteer("], [onclick*="chatAbrir"]').forEach((e) => e.remove());
+    return raiz.outerHTML;
   }
 
-  /* vídeos (o postH só mostra imagens) */
-  const videos = (p.videos || [])
-    .filter((u) => safeUrl(u))
-    .map((u) => `<video controls preload="metadata" playsinline src="${esc(u)}"></video>`)
-    .join('');
-  if (videos) {
-    const bloco = `<div class="dlg-vid">${videos}</div>`;
-    if (legenda) legenda.insertAdjacentHTML('afterend', bloco);
-    else if (raiz.firstElementChild) raiz.firstElementChild.insertAdjacentHTML('afterend', bloco);
+  /* ações originais (curtir, comentar, compartilhar), sem o "Ver ONG" */
+  const contador = raiz.querySelector('[data-cm]');
+  const linha = contador && contador.closest('button, a') ? contador.closest('button, a').parentElement : null;
+  let acoes = '';
+  if (linha) {
+    const copia = linha.cloneNode(true);
+    copia.querySelectorAll('a[href^="#/ong"], [onclick*="#/ong"]').forEach((e) => e.remove());
+    [...copia.querySelectorAll('a, button')].filter((e) => /ver ong/i.test(e.textContent)).forEach((e) => e.remove());
+    acoes = copia.outerHTML;
+  } else {
+    acoes = `<button class="ic-btn" aria-label="Comentários" onclick="openPost(${p.id})">${lc('message-circle', 18)} <span data-cm="${p.id}">${p.comments || 0}</span></button>`;
   }
 
-  return raiz.outerHTML;
+  const denunciar = ROLE == 'admin' ? null : raiz.querySelector('[onclick*="eport"], [onclick*="enunc"], [aria-label*="enunci"]');
+
+  const o = ong(p.ong) || {};
+  const nome = o.name || ME_ADMIN?.nome_completo || 'Administração Civvo';
+  const imagens = (p.imgs || []).slice(0, 4);
+  const videos = (p.videos || []).filter((u) => safeUrl(u));
+
+  const grade = imagens.length
+    ? `<div class="dlg-img n${imagens.length}">${imagens.map((u) => `<img src="${esc(u)}" alt="" loading="lazy" onclick="openPost(${p.id})">`).join('')}</div>`
+    : '';
+  const clipes = videos.length
+    ? `<div class="dlg-vid">${videos.map((u) => `<video controls preload="metadata" playsinline src="${esc(u)}"></video>`).join('')}</div>`
+    : '';
+
+  return `
+    <article class="card post dlg" data-post="${p.id}" aria-label="Diálogo de ${esc(nome)}">
+      <div class="dlg-h">
+        <a href="#/ong/${p.ong}" class="dlg-av" aria-label="Perfil de ${esc(nome)}">${av(nome, o.h || 200, 44, o.logo)}</a>
+        <div class="dlg-who">
+          <a href="#/ong/${p.ong}"><b>${esc(nome)}</b>${VER_ADMIN}</a>
+          <small>Operador da Civvo · ${esc(p.time || '')}${p.edited ? ' · editado' : ''}</small>
+        </div>
+        <div class="dlg-tools">
+          ${denunciar ? denunciar.outerHTML : ''}
+          ${ROLE == 'admin' ? `<button class="ic-btn" aria-label="Editar diálogo" title="Editar" onclick="abrirEditarDialogo(${p.id})">${lc('pencil', 18)}</button>
+          <button class="ic-btn bad" aria-label="Excluir diálogo" title="Excluir" onclick="admConfirmarExcluirPost(${p.id})">${lc('trash-2', 18)}</button>` : ''}
+        </div>
+      </div>
+      ${p.text ? `<div class="dlg-txt" onclick="if(!event.target.closest('a'))openPost(${p.id})">${linkificar(p.text)}</div>` : ''}
+      ${grade}
+      ${clipes}
+      <div class="dlg-acts">${acoes}</div>
+    </article>`;
 }
 
 /* ---------------------------------------------------------------- telas */

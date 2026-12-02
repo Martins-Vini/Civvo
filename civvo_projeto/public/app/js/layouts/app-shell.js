@@ -19,11 +19,10 @@ const NAV = {
     ['perfil', 'user', 'Perfil', () => !DEMO && typeof pendenciasOng == 'function' && pendenciasOng().length > 0],
     ['config', 'gear', 'Config'],
   ],
-  /* o admin faz tudo que a ONG e o doador fazem (feed, busca, chat, perfil), mais o painel de moderação */
+  /* o admin tem feed, busca e perfil, mais o painel de moderação (sem chat e sem doação) */
   admin: [
     ['feed', 'home', 'Feed'],
     ['buscar', 'search', 'Buscar'],
-    ['chats', 'chat', 'Chats', () => !DEMO && typeof chatNaoLidas == 'function' && chatNaoLidas() > 0],
     ['avisos', 'bell', 'Avisos'],
     ['admin', 'dash', 'Admin'],
     ['perfil', 'user', 'Perfil'],
@@ -33,9 +32,22 @@ const NAV = {
 
 /* Selo de administrador (laranja). Use selo(ong) onde hoje aparece o selo azul de verificada:
    ele devolve o laranja se for admin, o azul se for ONG verificada, ou vazio. */
-const VER_ADMIN = `<span class="ver-adm" title="Administrador Civvo" aria-label="Administrador Civvo (verificado)" style="display:inline-flex;vertical-align:-3px;margin-left:4px"><svg width="18" height="18" viewBox="0 0 24 24" fill="#f97316" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></svg></span>`;
+const VER_ADMIN = `<span class="ver-adm" title="Operador da Civvo" aria-label="Operador da Civvo (verificado)" tabindex="0" style="display:inline-flex;vertical-align:-3px;margin-left:4px"><svg width="18" height="18" viewBox="0 0 24 24" fill="#f97316" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></svg></span>`;
 
-const selo = (o) => (o && o.admin ? VER_ADMIN : o && o.ver ? VER : '');
+/* Ids de perfis de administrador já conhecidos. Fica guardado porque outras telas (ex.: carregarPerfilOng)
+   refazem o objeto da ONG e podem perder o campo "admin"; com isso o selo laranja não some. */
+const ADMIN_IDS = new Set();
+
+const ehAdminOng = (o) => {
+  if (!o) return false;
+  if (o.admin) ADMIN_IDS.add(String(o.id));
+  return !!o.admin || ADMIN_IDS.has(String(o.id)) || (ROLE == 'admin' && ME_ONG != null && String(o.id) == String(ME_ONG));
+};
+
+/* mesmo selo, sem margem (para ficar sozinho dentro de um quadro, como o de transparência) */
+const VER_ADMIN_SOLO = VER_ADMIN.replace('margin-left:4px', 'margin-left:0');
+
+const selo = (o) => (ehAdminOng(o) ? VER_ADMIN : o && o.ver ? VER : '');
 
 function setRole(r) {
   ROLE = r;
@@ -114,8 +126,8 @@ function shell(inner, on, { rightCol = 1, wide = 0 } = {}) {
     )
     .join('');
 
-  /* ONG cria os 4 tipos; o admin cria só tweet (e Momentos) */
-  const criar = ROLE == 'admin' ? 'abrirTweetAdmin()' : 'openCreate()';
+  /* ONG cria os 4 tipos; o admin cria só diálogo (e Momentos) */
+  const criar = ROLE == 'admin' ? 'abrirDialogoAdmin()' : 'openCreate()';
   const podeCriar = ROLE == 'ong' || ROLE == 'admin';
 
   const createBtn = podeCriar
@@ -127,7 +139,7 @@ function shell(inner, on, { rightCol = 1, wide = 0 } = {}) {
     ? `<button class="nav side-create" onclick="${criar}" aria-label="Criar conteúdo">${ic('plus')}<span>Criar conteúdo</span></button>`
     : '';
 
-  const chatBtn = `<a class="tb-m ${on == 'chats' ? 'on' : ''}" href="#/chats" aria-label="Mensagens">${ic('chat')}${!DEMO && typeof chatNaoLidas == 'function' && chatNaoLidas() > 0 ? '<i class="dot" aria-hidden="true"></i>' : ''}</a>`;
+  const chatBtn = ROLE == 'admin' ? '' : `<a class="tb-m ${on == 'chats' ? 'on' : ''}" href="#/chats" aria-label="Mensagens">${ic('chat')}${!DEMO && typeof chatNaoLidas == 'function' && chatNaoLidas() > 0 ? '<i class="dot" aria-hidden="true"></i>' : ''}</a>`;
 
   const rightColHtml = rightCol 
     ? `<aside class="right" aria-label="Sugestões">${sugest()}</aside>` 
@@ -227,7 +239,8 @@ async function seguirDoadorClick(userId, btn) {
 }
 
 function sugest() {
-  const ongsList = ONGS.filter((o) => o.id != ME_ONG).slice(0, 3)
+  /* o perfil de operador (admin) não é uma ONG: não entra nas sugestões de ONGs */
+  const ongsList = ONGS.filter((o) => o.id != ME_ONG && !ehAdminOng(o)).slice(0, 3)
     .map((o) => {
       const isFollowing = FOLLOW.has(o.id);
       return `

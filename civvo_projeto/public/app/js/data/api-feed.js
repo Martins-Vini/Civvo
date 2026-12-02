@@ -35,7 +35,7 @@ const adaptApi = {
     certidoes: {},
     h: (r.ong_id * 70) % 360,
     ver: false,
-    admin: !!r.ong_is_admin, /* selo laranja: o feed/busca precisam devolver ong_is_admin (ONGS_PROFILES.is_admin) */
+    admin: !!r.ong_is_admin || ADMIN_IDS.has(String(r.ong_id)), /* selo laranja: o feed/busca precisam devolver ong_is_admin (ONGS_PROFILES.is_admin) */
   }),
 
   momento: (r) => ({
@@ -63,7 +63,7 @@ const adaptApi = {
       comments: +(r.total_comments ?? r.comments_count ?? r.comments) || 0,
       liked,
       edited: !!r.is_edited,
-      tweet: r.type == 'TWEET',
+      dialogo: r.type == 'DIALOGO',
       videos: (r.media || []).filter((m) => m.media_type == 'VIDEO').map((m) => imgOk(m.file_url) || m.file_url).filter(Boolean),
       time: tempoRelativo(r.created_at),
       boosted: ativoImpulso,
@@ -171,7 +171,10 @@ async function buscarFeedReal() {
   /* quem é o admin logado e qual é o perfil público dele (definido antes de montar o feed) */
   if (ROLE == 'admin' && adminEu && !Array.isArray(adminEu)) {
     ME_ADMIN = adminEu;
-    if (adminEu.ong_profile_id != null) ME_ONG = adminEu.ong_profile_id;
+    if (adminEu.ong_profile_id != null) {
+      ME_ONG = adminEu.ong_profile_id;
+      ADMIN_IDS.add(String(ME_ONG));
+    }
   }
 
   const lista = (x) => (Array.isArray(x) ? x : []);

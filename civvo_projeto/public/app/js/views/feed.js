@@ -431,7 +431,7 @@ function mvDesenhar() {
       </div>
       <div class="mv-bot">
         ${m.caption ? `<p class="mv-cap">${esc(m.caption)}</p>` : ''}
-        ${grp.own ? '' : `<div class="mv-reply">
+        ${grp.own || ROLE == 'admin' ? '' : `<div class="mv-reply">
             <input id="mvReplyIn" aria-label="Responder ao momento" placeholder="Responder…" maxlength="500" autocomplete="off"
                    onfocus="mvPausar(true)" onblur="mvPausar(false)"
                    onkeydown="if(event.key==='Enter'){event.preventDefault();mvResponder()}">

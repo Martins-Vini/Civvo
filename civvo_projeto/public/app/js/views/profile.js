@@ -380,9 +380,6 @@ function abrirFotoEl(el) {
 const kv = (k, v) =>
   `<div class="kv"><small>${k}</small><b>${v ? esc(v) : 'Não informado'}</b></div>`;
 
-/* números do perfil contam de 0 até o valor (data-cnt); textos como "—" ficam como estão */
-const cntAttr = (m) => (/^\d+$/.test(String(m[0])) ? `data-cnt="${m[0]}" data-cl="${esc(m[1])}"` : '');
-
 function profile(name, h, bio, meta, sections, owner, social, cover, avatar, momOng, capaCor) {
   cover = imgOk(cover);
   avatar = imgOk(avatar);
@@ -397,8 +394,8 @@ function profile(name, h, bio, meta, sections, owner, social, cover, avatar, mom
   const metaHtml = meta
     .map((m) =>
       m[2]
-        ? `<div role="button" tabindex="0" style="cursor:pointer" onclick="${m[2]}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${m[2]}}"><b ${cntAttr(m)}>${m[0]}</b><small>${m[1]}</small></div>`
-        : `<div><b ${cntAttr(m)}>${m[0]}</b><small>${m[1]}</small></div>`
+        ? `<div role="button" tabindex="0" style="cursor:pointer" onclick="${m[2]}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${m[2]}}"><b>${m[0]}</b><small>${m[1]}</small></div>`
+        : `<div><b>${m[0]}</b><small>${m[1]}</small></div>`
     )
     .join('');
 
@@ -538,10 +535,10 @@ function ongTab(o, sec, ps) {
     const dm = DEMANDS.filter((d) => d.ong == o.id || (!d.ong && o.id == ME_ONG));
 
     const campanhasHtml = cps.map((p) => `
-      <a class="lnk" href="#/doar/${p.id}" style="color:inherit">
+      <${ROLE == 'admin' ? 'div' : 'a'} class="lnk" ${ROLE == 'admin' ? '' : `href="#/doar/${p.id}"`} style="color:inherit">
         <span>${esc(p.text.slice(0, 60))}</span>
         <span>${money(p.camp.atual)} / ${money(p.camp.meta)}</span>
-      </a>
+      </${ROLE == 'admin' ? 'div' : 'a'}>
     `).join('') || '<p class="emp">Nenhuma campanha ativa.</p>';
 
     const demandasHtml = dm.map((d) => `
@@ -682,7 +679,7 @@ V.doador = (idParam) => {
     ? ''
     : `<div class="acts">
       <button class="btn light sm" data-fo="${userId}" aria-pressed="${isFollowing}" onclick="seguirDoadorClick(${userId}, this)">${isFollowing ? 'Seguindo' : 'Seguir'}</button>
-      <button class="btn ghost sm" onclick="chatAbrirComDoador(${userId}, '${esc(nome)}', '${esc(imgOk(d.avatar_url) || '')}')">Mensagem</button>
+      ${ROLE == 'admin' ? '' : `<button class="btn ghost sm" onclick="chatAbrirComDoador(${userId}, '${esc(nome)}', '${esc(imgOk(d.avatar_url) || '')}')">Mensagem</button>`}
       ${ROLE == 'admin' ? `<button class="btn ghost sm" style="color:var(--bad)" onclick="abrirModerarUsuario(${userId}, '${nomeSeguro(nome)}')">${lc('shield', 16)} Moderar</button>` : ''}
     </div>`;
 
@@ -740,11 +737,11 @@ V.ong = (id, sec = 'publicacoes') => {
   const acts = me
     ? `<div class="acts"><a class="btn ghost sm" href="#/editar-perfil">${lc('pencil', 16)} Editar perfil</a></div>${!DEMO && ROLE == 'ong' ? pendCard() : ''}`
     : `<div class="acts">
-         <a class="btn sm" href="${op ? '#/doar/' + op.id : '#'}" ${op ? '' : 'aria-disabled="true"'}>Doar</a>
+         ${ROLE == 'admin' ? '' : `<a class="btn sm" href="${op ? '#/doar/' + op.id : '#'}" ${op ? '' : 'aria-disabled="true"'}>Doar</a>`}
          <button class="btn light sm" data-fo="${o.id}" aria-pressed="${f}" onclick="toggleSet(FOLLOW, ${o.id})">${f ? 'Seguindo' : 'Seguir'}</button>
-         <button class="btn ghost sm" ${EB()} data-on="Candidatura enviada" data-off="Quero ser voluntário" aria-pressed="${v}" onclick="volunteer(${o.id}, null, this)">${v ? 'Candidatura enviada' : 'Quero ser voluntário'}</button>
-         <button class="btn ghost sm" onclick="chatAbrirComOng(${o.id})">Mensagem</button>
-         ${ROLE == 'admin' && o.userId && !o.admin ? `<button class="btn ghost sm" style="color:var(--bad)" onclick="abrirModerarUsuario(${o.userId}, '${nomeSeguro(o.name)}')">${lc('shield', 16)} Moderar</button>` : ''}
+         ${ROLE == 'admin' ? '' : `<button class="btn ghost sm" ${EB()} data-on="Candidatura enviada" data-off="Quero ser voluntário" aria-pressed="${v}" onclick="volunteer(${o.id}, null, this)">${v ? 'Candidatura enviada' : 'Quero ser voluntário'}</button>
+         <button class="btn ghost sm" onclick="chatAbrirComOng(${o.id})">Mensagem</button>`}
+         ${ROLE == 'admin' && o.userId && !ehAdminOng(o) ? `<button class="btn ghost sm" style="color:var(--bad)" onclick="abrirModerarUsuario(${o.userId}, '${nomeSeguro(o.name)}')">${lc('shield', 16)} Moderar</button>` : ''}
        </div>`;
 
   const tabs = `<nav class="tabs" aria-label="Seções do perfil">${SECS.map(([k, n]) => `<a href="#/ong/${o.id}/${k}" class="${sec == k ? 'on' : ''}">${n}</a>`).join('')}</nav>`;
@@ -760,7 +757,7 @@ V.ong = (id, sec = 'publicacoes') => {
     [nSeguidores, 'seguidores', `abrirLista('seguidores', ${o.id})`],
     [nSeguindo, 'seguindo', `abrirLista('seguindo', ${o.id})`],
     [camps.length, 'campanhas', `abrirCampanhas(${o.id})`],
-    [o.transp || '—', 'transparência'],
+    [ehAdminOng(o) ? VER_ADMIN_SOLO : o.transp || '—', ehAdminOng(o) ? 'operador Civvo' : 'transparência'],
   ];
 
   const sections = [

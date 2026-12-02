@@ -125,6 +125,22 @@ export const historicoVoluntariado = (userId) =>
 export const toggleSeguir = (payload) => doEnvio('POST', '/followers/toggle', payload);
 export const listarSeguidores = (userId) => doGet(`/followers/${id(userId)}/followers`);
 export const listarSeguindo = (userId) => doGet(`/followers/${id(userId)}/following`);
+/* contadores de qualquer usuário (USERS.id): { seguidores, seguindo, euSigo, segueMe }.
+   Montado a partir das listas de seguidores e de quem segue (rotas que já existem). */
+export const contagensUsuario = async (userId) => {
+    const [a, b] = await Promise.all([listarSeguidores(userId), listarSeguindo(userId)]);
+    const lista = (x) => (Array.isArray(x) ? x : x?.lista || x?.followers || x?.seguidores || x?.following || x?.seguindo || []);
+    const seguidores = lista(a);
+    const seguindo = lista(b);
+    const meuId = Number(lerSessao()?.usuario?.id);
+    const eh = (x) => Number(x?.user_id ?? x?.follower_id ?? x?.id) === meuId;
+    return {
+        seguidores: seguidores.length,
+        seguindo: seguindo.length,
+        euSigo: !!meuId && seguidores.some(eh),
+        segueMe: !!meuId && seguindo.some(eh),
+    };
+};
 /* seguir/deixar de seguir uma ONG (id do perfil da ONG, o mesmo de POSTS.ong_id) */
 export const toggleSeguirOng = (ongId) => doEnvio('POST', '/followers/toggle', { ongId });
 /* ids das ONGs que eu sigo */
@@ -280,3 +296,4 @@ export const adminMostrarComentario = (commentId) => doEnvio('POST', `/admin/com
 
 /* diálogo do admin: FormData com caption e até 4 arquivos no campo "midias" (imagens ou vídeos) */
 export const adminCriarDialogo = (payload) => doEnvio('POST', '/admin/dialogos', payload);
+export const adminEditarDialogo = (postId, caption) => doEnvio('PUT', `/admin/dialogos/${id(postId)}`, { caption });
