@@ -1,12 +1,12 @@
 /* Painel de gestão da ONG: Demandas, Recursos e Finanças. */
 
-let PAINEL_ABA = 'geral';
+const ABAS_PAINEL_VALIDAS = ['demandas', 'recursos', 'financas'];
+let PAINEL_ABA = 'demandas';
 
 function setPainelAba(aba) {
   if (PAINEL_ABA == aba) return;
   if (PAINEL_ABA == 'financas' && typeof destruirGraficosFinancas == 'function') destruirGraficosFinancas();
-  PAINEL_ABA = aba;
-  go();
+  location.hash = '#/painel/' + aba; /* a troca de tela acontece pelo hashchange normal do roteador */
 }
 
 /* ============================================================
@@ -26,6 +26,12 @@ const COLUNAS_DEMANDA = [
 
 const CORES_PRIORIDADE = { BAIXA: '#3b9c6d', MEDIA: '#d4a017', ALTA: '#d9534f' };
 const LABELS_PRIORIDADE = { BAIXA: 'Baixa', MEDIA: 'Média', ALTA: 'Alta' };
+const ICONES_PRIORIDADE = { BAIXA: 'check', MEDIA: 'clock', ALTA: 'warn' };
+
+function setPrioridadeSel(p, btn) {
+  $('#dPrio').value = p;
+  btn.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b == btn));
+}
 
 function carregarDemandas() {
   if (DEMANDAS_PROMISE) return DEMANDAS_PROMISE;
@@ -51,7 +57,7 @@ function demandaCardHtml(d) {
          ondragstart="demandaDragStart(event, ${d.id})"
          onclick="abrirDemanda(${d.id})">
       <div class="dcard-top">
-        <span class="tag" style="background:${CORES_PRIORIDADE[d.prioridade]}22;color:${CORES_PRIORIDADE[d.prioridade]}">${LABELS_PRIORIDADE[d.prioridade] || d.prioridade}</span>
+        <span class="tag" style="background:${CORES_PRIORIDADE[d.prioridade]}22;color:${CORES_PRIORIDADE[d.prioridade]}">${ic(ICONES_PRIORIDADE[d.prioridade] || 'clock')} ${LABELS_PRIORIDADE[d.prioridade] || d.prioridade}</span>
         ${d.prazo ? `<small class="${vencendo ? 'dprazo-venc' : ''}">até ${dia(d.prazo)}</small>` : ''}
       </div>
       <b>${esc(d.titulo)}</b>
@@ -127,23 +133,23 @@ function abrirDemanda(did) {
      <input id="dTit" class="in" maxlength="255" value="${esc(d?.titulo || '')}">
      <label for="dDesc">Descrição</label>
      <textarea id="dDesc" class="in" rows="3">${esc(d?.descricao || '')}</textarea>
-     <div class="row2">
-       <div>
-         <label for="dPrio">Prioridade</label>
-         <select id="dPrio" class="in">
-           ${['BAIXA', 'MEDIA', 'ALTA'].map((p) => `<option value="${p}" ${d?.prioridade == p ? 'selected' : ''}>${LABELS_PRIORIDADE[p]}</option>`).join('')}
-         </select>
-       </div>
-       <div>
-         <label for="dPrazo">Prazo</label>
-         <input id="dPrazo" class="in" type="date" value="${d?.prazo ? String(d.prazo).slice(0, 10) : ''}">
-       </div>
+     <label style="margin-top:14px">Prioridade</label>
+     <div class="seg prio-seg">
+       ${['BAIXA', 'MEDIA', 'ALTA']
+         .map(
+           (p) =>
+             `<button type="button" class="${(d?.prioridade || 'MEDIA') == p ? 'on' : ''}" style="color:${CORES_PRIORIDADE[p]}" onclick="setPrioridadeSel('${p}', this)">${ic(ICONES_PRIORIDADE[p])} ${LABELS_PRIORIDADE[p]}</button>`
+         )
+         .join('')}
      </div>
+     <input type="hidden" id="dPrio" value="${d?.prioridade || 'MEDIA'}">
+     <label for="dPrazo">Prazo</label>
+     <input id="dPrazo" class="in" type="date" value="${d?.prazo ? String(d.prazo).slice(0, 10) : ''}">
      <label for="dResp">Responsável</label>
      <input id="dResp" class="in" placeholder="Nome de quem vai cuidar disso" value="${esc(d?.responsavel || '')}">
      <p class="dn-err" id="dErr" role="alert"></p>
      <button class="btn full" onclick="salvarDemanda(${d ? d.id : 'null'}, this)">Salvar</button>
-     ${d ? `<button class="btn ghost full" style="margin-top:8px;color:var(--bad);border-color:var(--bad)" onclick="confirmarExcluirDemanda(${d.id})">Excluir demanda</button>` : ''}`,
+     ${d ? `<button class="btn ghost full" style="margin-top:8px;color:var(--bad);border-color:var(--bad)" onclick="confirmarExcluirDemanda(${d.id})">${ic('trash')} Excluir demanda</button>` : ''}`,
     d ? 'Editar demanda' : 'Nova demanda'
   );
 }
@@ -212,7 +218,7 @@ function painelDemandasHtml() {
 
   return `
     <div class="dtop">
-      <button class="btn sm" onclick="abrirDemanda()">+ Nova demanda</button>
+      <button class="btn sm" onclick="abrirDemanda()">${ic('plus')} Nova demanda</button>
     </div>
     <div class="dboard">${COLUNAS_DEMANDA.map(colunaDemandaHtml).join('')}</div>
   `;
@@ -229,6 +235,7 @@ let RECURSO_FILTRO = '';
 
 const STATUS_RECURSO_LABEL = { 'DISPONÍVEL': 'Disponível', EM_USO: 'Em uso', ESGOTADO: 'Esgotado' };
 const STATUS_RECURSO_COR = { 'DISPONÍVEL': '#3b9c6d', EM_USO: '#3b82c4', ESGOTADO: '#d9534f' };
+const ICONES_STATUS_RECURSO = { 'DISPONÍVEL': 'check', EM_USO: 'clock', ESGOTADO: 'warn' };
 
 function carregarRecursos() {
   if (RECURSOS_PROMISE) return RECURSOS_PROMISE;
@@ -266,12 +273,12 @@ function recursoRowHtml(r) {
         <button class="btn light sm" aria-label="Registrar entrada" onclick="abrirMovimento(${r.id}, 'ENTRADA')">+</button>
       </div>
       <div class="rtags">
-        <span class="tag" style="background:${STATUS_RECURSO_COR[r.status]}22;color:${STATUS_RECURSO_COR[r.status]}">${STATUS_RECURSO_LABEL[r.status] || r.status}</span>
-        ${baixo ? '<span class="tag" style="background:#d4a01722;color:#d4a017">Estoque baixo</span>' : ''}
+        <span class="tag" style="background:${STATUS_RECURSO_COR[r.status]}22;color:${STATUS_RECURSO_COR[r.status]}">${ic(ICONES_STATUS_RECURSO[r.status] || 'check')} ${STATUS_RECURSO_LABEL[r.status] || r.status}</span>
+        ${baixo ? `<span class="tag" style="background:#d4a01722;color:#d4a017">${ic('warn')} Estoque baixo</span>` : ''}
       </div>
       <div class="racts">
-        <button class="lk" onclick="abrirHistoricoRecurso(${r.id})">Histórico</button>
-        <button class="lk" onclick="abrirEditarRecurso(${r.id})">Editar</button>
+        <button class="lk" onclick="abrirHistoricoRecurso(${r.id})">${ic('clock')} Histórico</button>
+        <button class="lk" onclick="abrirEditarRecurso(${r.id})">${ic('edit')} Editar</button>
       </div>
     </div>
   `;
@@ -364,7 +371,7 @@ function abrirEditarRecurso(rid) {
      </label>
      <p class="dn-err" id="rErr" role="alert"></p>
      <button class="btn full" onclick="salvarEdicaoRecurso(${rid}, this)">Salvar</button>
-     <button class="btn ghost full" style="margin-top:8px;color:var(--bad);border-color:var(--bad)" onclick="confirmarExcluirRecurso(${rid})">Excluir item</button>`,
+     <button class="btn ghost full" style="margin-top:8px;color:var(--bad);border-color:var(--bad)" onclick="confirmarExcluirRecurso(${rid})">${ic('trash')} Excluir item</button>`,
     'Editar item'
   );
 }
@@ -514,12 +521,12 @@ function painelRecursosHtml() {
   return `
     <div class="dtop">
       <input class="in" placeholder="Buscar item ou categoria" value="${esc(RECURSO_FILTRO)}" oninput="filtrarRecursos(this.value)" style="max-width:280px">
-      <button class="btn sm" onclick="abrirNovoRecurso()">+ Novo item</button>
+      <button class="btn sm" onclick="abrirNovoRecurso()">${ic('plus')} Novo item</button>
     </div>
     ${
       baixos || esgotados
-        ? `<p class="emp" style="color:#d4a017;background:#d4a01715;border-radius:10px;padding:10px 14px;margin:0 0 14px">
-             ${[baixos ? `${baixos} ${baixos > 1 ? 'itens com' : 'item com'} estoque baixo` : '', esgotados ? `${esgotados} ${esgotados > 1 ? 'esgotados' : 'esgotado'}` : ''].filter(Boolean).join(' · ')}
+        ? `<p class="emp" style="color:#d4a017;background:#d4a01715;border-radius:10px;padding:10px 14px;margin:0 0 14px;display:flex;align-items:center;gap:8px">
+             ${ic('warn')} ${[baixos ? `${baixos} ${baixos > 1 ? 'itens com' : 'item com'} estoque baixo` : '', esgotados ? `${esgotados} ${esgotados > 1 ? 'esgotados' : 'esgotado'}` : ''].filter(Boolean).join(' · ')}
            </p>`
         : ''
     }
@@ -532,6 +539,7 @@ function painelRecursosHtml() {
    ============================================================ */
 
 let FIN_PERIODO = periodoDoMes();
+let FIN_PERIODO_TIPO = 'mes';
 let FIN_RESUMO = null;
 let FIN_SERIE = null;
 let FIN_CATEGORIAS = null;
@@ -586,6 +594,8 @@ function recarregarFinancas() {
 }
 
 function setPeriodoFinancas(tipo) {
+  if (FIN_PERIODO_TIPO == tipo) return;
+  FIN_PERIODO_TIPO = tipo;
   if (tipo == 'mes') FIN_PERIODO = periodoDoMes(0);
   else if (tipo == 'trimestre') FIN_PERIODO = { inicio: periodoDoMes(-2).inicio, fim: periodoDoMes(0).fim };
   else FIN_PERIODO = { inicio: `${new Date().getFullYear()}-01-01`, fim: `${new Date().getFullYear()}-12-31` };
@@ -675,7 +685,7 @@ function lancamentoRowHtml(l) {
       </div>
       <b style="color:${despesa ? '#d9534f' : '#3b9c6d'}">${despesa ? '−' : '+'} ${money(l.valor)}</b>
       <small style="color:var(--mut)">${dia(l.data_transacao)}</small>
-      <button class="lk" style="color:var(--bad)" onclick="confirmarExcluirLancamento(${l.id})">Excluir</button>
+      <button class="lk" style="color:var(--bad)" onclick="confirmarExcluirLancamento(${l.id})">${ic('trash')} Excluir</button>
     </div>
   `;
 }
@@ -701,7 +711,7 @@ function desenharGraficosFinancas() {
           { label: 'Saídas', data: FIN_SERIE.map((d) => d.saidas), borderColor: '#d9534f', backgroundColor: '#d9534f33', tension: 0.3 },
         ],
       },
-      options: { responsive: true, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true } } },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true } } },
     });
   }
 
@@ -714,7 +724,7 @@ function desenharGraficosFinancas() {
             labels: FIN_CATEGORIAS.map((c) => c.categoria),
             datasets: [{ data: FIN_CATEGORIAS.map((c) => c.total), backgroundColor: ['#39677e', '#6fc3e8', '#d4a017', '#d9534f', '#3b9c6d', '#8a63d2', '#e07a5f'] }],
           },
-          options: { responsive: true, plugins: { legend: { position: 'bottom' } } },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } },
         })
       : null;
   }
@@ -727,7 +737,7 @@ function desenharGraficosFinancas() {
         labels: FIN_ORIGENS.map((o) => o.origem),
         datasets: [{ label: 'Total', data: FIN_ORIGENS.map((o) => o.total), backgroundColor: '#39677e' }],
       },
-      options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
     });
   }
 }
@@ -755,28 +765,43 @@ function painelFinancasHtml() {
 
   return `
     <div class="dtop">
-      <div class="seg">
-        <button type="button" onclick="setPeriodoFinancas('mes')">Este mês</button>
-        <button type="button" onclick="setPeriodoFinancas('trimestre')">Últimos 3 meses</button>
-        <button type="button" onclick="setPeriodoFinancas('ano')">Este ano</button>
+      <div>
+        <div class="seg">
+          <button type="button" class="${FIN_PERIODO_TIPO == 'mes' ? 'on' : ''}" onclick="setPeriodoFinancas('mes')">Este mês</button>
+          <button type="button" class="${FIN_PERIODO_TIPO == 'trimestre' ? 'on' : ''}" onclick="setPeriodoFinancas('trimestre')">Últimos 3 meses</button>
+          <button type="button" class="${FIN_PERIODO_TIPO == 'ano' ? 'on' : ''}" onclick="setPeriodoFinancas('ano')">Este ano</button>
+        </div>
+        <small style="display:block;margin-top:6px;color:var(--mut)">${dia(FIN_PERIODO.inicio)} – ${dia(FIN_PERIODO.fim)}</small>
       </div>
       <div>
-        <button class="btn light sm" onclick="abrirNovoLancamento('RECEITA')">+ Receita</button>
-        <button class="btn light sm" onclick="abrirNovoLancamento('DESPESA')">+ Despesa</button>
+        <button class="btn light sm" onclick="abrirNovoLancamento('RECEITA')">${ic('plus')} Receita</button>
+        <button class="btn light sm" onclick="abrirNovoLancamento('DESPESA')">${ic('plus')} Despesa</button>
       </div>
     </div>
 
     <div class="fcards">
-      <div class="fcard"><small>Saldo total</small><b>${money(r.saldo_geral)}</b></div>
-      <div class="fcard"><small>Entradas no período</small><b style="color:#3b9c6d">${money(r.entradas)}</b>${variacaoHtml}</div>
-      <div class="fcard"><small>Saídas no período</small><b style="color:#d9534f">${money(r.saidas)}</b></div>
-      <div class="fcard"><small>Doações aprovadas</small><b>${money(r.doacoes)}</b></div>
+      <div class="fcard">${ic('dollar')}<div><small>Saldo total</small><b>${money(r.saldo_geral)}</b></div></div>
+      <div class="fcard">${ic('up')}<div><small>Entradas no período</small><b style="color:#3b9c6d">${money(r.entradas)}</b>${variacaoHtml}</div></div>
+      <div class="fcard">${ic('down')}<div><small>Saídas no período</small><b style="color:#d9534f">${money(r.saidas)}</b></div></div>
+      <div class="fcard">${ic('heart')}<div><small>Doações aprovadas</small><b>${money(r.doacoes)}</b></div></div>
     </div>
 
     <div class="fgrid">
-      <div class="card" style="padding:16px"><h4>Entradas × Saídas</h4><canvas id="graf-serie" height="220"></canvas></div>
-      <div class="card" style="padding:16px"><h4>Saídas por categoria</h4><canvas id="graf-categorias" height="220"></canvas></div>
-      <div class="card" style="padding:16px"><h4>Entradas por origem</h4><canvas id="graf-origens" height="220"></canvas></div>
+      <div class="card" style="padding:16px;position:relative">
+        <h4>${ic('up')} Entradas × Saídas</h4>
+        <div class="fchart-box"><canvas id="graf-serie"></canvas></div>
+        ${!FIN_SERIE.length ? '<p class="emp" style="position:absolute;inset:40px 16px auto;margin:0">Sem dados neste período.</p>' : ''}
+      </div>
+      <div class="card" style="padding:16px;position:relative">
+        <h4>${ic('dollar')} Saídas por categoria</h4>
+        <div class="fchart-box"><canvas id="graf-categorias"></canvas></div>
+        ${!FIN_CATEGORIAS.length ? '<p class="emp" style="position:absolute;inset:40px 16px auto;margin:0">Sem despesas neste período.</p>' : ''}
+      </div>
+      <div class="card" style="padding:16px;position:relative">
+        <h4>${ic('box')} Entradas por origem</h4>
+        <div class="fchart-box"><canvas id="graf-origens"></canvas></div>
+        ${!FIN_ORIGENS.some((o) => o.total > 0) ? '<p class="emp" style="position:absolute;inset:40px 16px auto;margin:0">Sem entradas neste período.</p>' : ''}
+      </div>
     </div>
 
     <div class="card" style="padding:16px;margin-top:16px">
@@ -790,97 +815,24 @@ function painelFinancasHtml() {
    TELA PRINCIPAL
    ============================================================ */
 
-/* ============================================================
-   VISÃO GERAL (indicadores e gráficos calculados com as publicações da própria ONG que já estão no feed:
-   curtidas, comentários e metas das campanhas). Ainda não há rota no back com série histórica de doações.
-   ============================================================ */
-
-const curto = (t, n = 38) => (String(t || '').length > n ? String(t).slice(0, n - 1) + '…' : String(t || ''));
-
-function painelGeralHtml() {
-  if (!ME_ONG) return emptyState('generico', 'Não encontramos a sua ONG. Entre de novo para ver o resumo.', 'Sem dados');
-
-  const o = ong(ME_ONG);
-  /* do mais antigo para o mais novo (o feed vem do mais novo para o mais antigo) */
-  const meus = POSTS.filter((p) => p.ong == ME_ONG).slice().reverse();
-  const camps = meus.filter((p) => p.camp);
-  const ativas = camps.filter((p) => p.camp.status != 'ENCERRADA' && p.camp.status != 'ALCANÇADA');
-
-  const arrecadado = camps.reduce((t, p) => t + (+p.camp.atual || 0), 0);
-  const metaTotal = camps.reduce((t, p) => t + (+p.camp.meta || 0), 0);
-  const curtidas = meus.reduce((t, p) => t + (+p.likes || 0), 0);
-  const comentarios = meus.reduce((t, p) => t + (+p.comments || 0), 0);
-  const seguidores = (ONG_CONT[ME_ONG] && ONG_CONT[ME_ONG].seguidores) ?? (o && o.followers) ?? 0;
-
-  const ultimas = meus.slice(-10);
-  const kpi = (rotulo, valor, serie, extra = '') =>
-    `<div class="card kpi"><small>${rotulo}</small><b>${valor}</b>${extra}${serie.length > 1 ? sparkline(serie, { w: 160, h: 36 }) : ''}</div>`;
-
-  const kpis = `<div class="kpis">
-    ${kpi('Arrecadado nas campanhas', money(arrecadado), camps.map((p) => p.camp.atual), metaTotal ? `<small>${Math.round((arrecadado / metaTotal) * 100)}% da meta somada</small>` : '')}
-    ${kpi('Campanhas ativas', ativas.length, camps.map((p) => pctOf(p.camp)), `<small>${camps.length} no total</small>`)}
-    ${kpi('Curtidas', curtidas.toLocaleString('pt-BR'), ultimas.map((p) => p.likes), `<small>nas últimas ${ultimas.length} publicações</small>`)}
-    ${kpi('Comentários', comentarios.toLocaleString('pt-BR'), ultimas.map((p) => p.comments))}
-    <div class="card kpi"><small>Seguidores</small><b>${(+seguidores || 0).toLocaleString('pt-BR')}</b></div>
-  </div>`;
-
-  const barras = camps.length
-    ? camps
-        .slice(-6)
-        .reverse()
-        .map((p) => {
-          const pc = Math.round(pctOf(p.camp));
-          return `<div class="pcamp"><div class="pcamp-t"><span>${esc(curto(p.text, 46))}</span><span>${money(p.camp.atual)} · ${pc}%</span></div>
-            <div class="bar anim" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pc}"><b style="--w:${pc}%"></b></div></div>`;
-        })
-        .join('')
-    : emptyState('generico', 'Quando você publicar uma campanha, o progresso dela aparece aqui.', 'Nenhuma campanha ainda');
-
-  const maxEng = Math.max(1, ...ultimas.map((p) => (+p.likes || 0) + (+p.comments || 0)));
-  const colunas = ultimas.length
-    ? `<div class="cols" role="img" aria-label="Curtidas mais comentários das últimas ${ultimas.length} publicações">${ultimas
-        .map((p, i) => {
-          const eng = (+p.likes || 0) + (+p.comments || 0);
-          return `<div class="col" title="${esc(curto(p.text, 60))}: ${eng} interações"><div class="cb2" style="--h:${Math.max(4, Math.round((eng / maxEng) * 100))}%;--i:${i}"></div><small>${eng}</small></div>`;
-        })
-        .join('')}</div><p class="nota">Interações (curtidas + comentários) por publicação, da mais antiga para a mais recente.</p>`
-    : emptyState('generico', 'Publique algo para acompanhar o engajamento.', 'Sem publicações');
-
-  const top = meus
-    .slice()
-    .sort((a, b) => (+b.likes || 0) + (+b.comments || 0) - ((+a.likes || 0) + (+a.comments || 0)))
-    .slice(0, 3)
-    .filter((p) => (+p.likes || 0) + (+p.comments || 0) > 0);
-  const topHtml = top.length
-    ? `<ol class="top3">${top.map((p, i) => `<li><span class="rk">${i + 1}</span><a href="#/post/${p.id}">${esc(curto(p.text, 54))}</a><span class="n">${p.likes} ♥ · ${p.comments} 💬</span></li>`).join('')}</ol>`
-    : '<p class="nota" style="margin:0">Ainda sem interações para ranquear.</p>';
-
-  return `${kpis}
-    <div class="painel-g">
-      <div class="card"><h4>Progresso das campanhas</h4>${barras}</div>
-      <div class="card"><h4>Engajamento por publicação</h4>${colunas}</div>
-      <div class="card" style="grid-column:1/-1"><h4>Publicações que mais engajaram</h4>${topHtml}</div>
-    </div>`;
-}
-
-V.painel = () => {
+V.painel = (aba) => {
   if (DEMO) return emDev('Painel de gestão', 'painel');
   if (ROLE != 'ong') return shell('<div class="card emp">Esta área é exclusiva de ONGs.</div>', 'feed', { rightCol: 0 });
 
+  PAINEL_ABA = ABAS_PAINEL_VALIDAS.includes(aba) ? aba : 'demandas';
+
   const abas = [
-    ['geral', 'Visão geral'],
-    ['demandas', 'Demandas'],
-    ['recursos', 'Recursos'],
-    ['financas', 'Finanças'],
+    ['demandas', 'checks', 'Demandas'],
+    ['recursos', 'box', 'Recursos'],
+    ['financas', 'dollar', 'Finanças'],
   ];
 
   const tabsHtml = abas
-    .map(([k, label]) => `<button type="button" role="tab" aria-selected="${PAINEL_ABA == k}" class="${PAINEL_ABA == k ? 'on' : ''}" onclick="setPainelAba('${k}')">${label}</button>`)
+    .map(([k, icone, label]) => `<button type="button" role="tab" aria-selected="${PAINEL_ABA == k}" class="${PAINEL_ABA == k ? 'on' : ''}" onclick="setPainelAba('${k}')">${ic(icone)} ${label}</button>`)
     .join('');
 
   let corpo;
-  if (PAINEL_ABA == 'geral') corpo = painelGeralHtml();
-  else if (PAINEL_ABA == 'demandas') corpo = painelDemandasHtml();
+  if (PAINEL_ABA == 'demandas') corpo = painelDemandasHtml();
   else if (PAINEL_ABA == 'recursos') corpo = painelRecursosHtml();
   else corpo = painelFinancasHtml();
 
@@ -929,19 +881,26 @@ V.painel = () => {
     .mhist-row:last-child{border-bottom:0}
 
     .fcards{display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:14px;margin-bottom:18px}
-    .fcard{border:1px solid rgba(127,127,127,.2);border-radius:12px;padding:16px}
+    .fcard{display:flex;align-items:flex-start;gap:12px;border:1px solid rgba(127,127,127,.2);border-radius:12px;padding:16px}
+    .fcard svg{flex:none;opacity:.55;margin-top:2px}
     .fcard small{display:block;color:var(--mut);margin-bottom:4px}
     .fcard b{font-size:22px;display:block}
     .fcard small:last-child{margin-top:4px;font-weight:600}
 
     .fgrid{display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:16px}
-    .fgrid h4{margin:0 0 12px}
+    .fgrid h4,.card>h4{margin:0 0 12px;display:flex;align-items:center;gap:8px}
+    .fchart-box{position:relative;height:220px}
 
     .flist{display:flex;flex-direction:column;gap:2px}
     .frow{display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid rgba(127,127,127,.14);flex-wrap:wrap}
     .frow:last-child{border-bottom:0}
     .finfo{flex:1;min-width:140px}
     .finfo small{display:block;color:var(--mut)}
+
+    /* alinhamento de ícone+texto em qualquer botão do painel (abas, .seg, .lk, .btn) */
+    .seg button,.btn,.lk{display:inline-flex;align-items:center;gap:6px}
+    .prio-seg button{justify-content:center;flex:1}
+    .tag{display:inline-flex;align-items:center;gap:4px}
   `;
   document.head.appendChild(st);
 })();

@@ -1,11 +1,64 @@
 /* Administração.
    Painel (#/admin): denúncias de publicações, denúncias de comentários e perfis (ocultar, suspender, excluir).
    Também expõe ações de moderação reutilizadas em outras telas (post.js, profile.js):
-   abrirModerarUsuario, askHideComment, admConfirmarExcluirPost e abrirTweetAdmin.
+   abrirModerarUsuario, askHideComment, admConfirmarExcluirPost e abrirDialogoAdmin.
    Demo: continua como "em desenvolvimento". */
 
+/* Estilos do painel e dos modais de moderação (menus escuros legíveis, opções em cartões). */
+(function admEstilos() {
+  if (document.getElementById('adm-css')) return;
+  const st = document.createElement('style');
+  st.id = 'adm-css';
+  st.textContent = `
+    select.adm-sel{width:100%;color:inherit;color-scheme:dark;font:inherit;cursor:pointer;appearance:none;-webkit-appearance:none;
+      padding-right:40px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat:no-repeat;background-position:right 14px center}
+    select.adm-sel option{background:var(--card,#17181b);color:inherit;padding:8px}
+    .adm-rd{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;margin:8px 0;cursor:pointer;line-height:1.35;
+      border:1px solid color-mix(in srgb,currentColor 16%,transparent);border-radius:12px;transition:background .15s,border-color .15s}
+    .adm-rd:hover{background:color-mix(in srgb,currentColor 6%,transparent)}
+    .adm-rd:has(input:checked){border-color:#8fd3f8;background:rgba(143,211,248,.1)}
+    .adm-rd input{margin-top:3px;accent-color:#8fd3f8;flex:none}
+    .adm-rd span{display:flex;flex-direction:column;gap:2px}
+    .adm-rd small{color:var(--mut);font-size:12.5px}
+    .adm-rd.perigo:has(input:checked){border-color:var(--bad,#ef4444);background:rgba(239,68,68,.1)}
+    .md-h{display:flex;align-items:center;gap:10px;margin:0 0 4px}
+    .adm-lab{display:block;margin:16px 0 6px;font-size:13px;font-weight:600;color:var(--mut)}
+    .adm-onde{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:10px}
+    .adm-onde .tag{margin:0}
+    /* diálogo no feed: sem banner, com faixa laranja do operador */
+    .dlg{box-shadow:inset 3px 0 0 #f97316}
+    .dlg .pm-default{display:none}
+    .dlg-vid{display:grid;gap:8px;padding:6px 16px 10px}
+    .dlg-vid video{width:100%;max-height:520px;border-radius:12px;background:#000;display:block}
+    .dlg-txt{white-space:pre-wrap;word-break:break-word}
+    .dg-prev{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin-top:10px}
+    .dg-it{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#000}
+    .dg-it img,.dg-it video{width:100%;height:100%;object-fit:cover;display:block}
+    .dg-it button{position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:0;display:grid;place-items:center;cursor:pointer;background:rgba(0,0,0,.65);color:#fff}
+    .dg-it button:hover{background:rgba(0,0,0,.85)}
+    .dg-it .dg-tipo{position:absolute;left:6px;bottom:6px;display:inline-flex;gap:4px;align-items:center;padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(0,0,0,.65);color:#fff}
+  `;
+  document.head.appendChild(st);
+})();
+
+/* Ícones que o app ainda não carrega (o lc() usa window.LUCIDE_SVG): entram no mesmo formato do lucide-static. */
+(function admIcones() {
+  const svg = (n, corpo) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-${n}">${corpo}</svg>`;
+  const EXTRA = {
+    shield: svg('shield', '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>'),
+    'eye-off': svg('eye-off', '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>'),
+    image: svg('image', '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>'),
+    video: svg('video', '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>'),
+  };
+  const original = window.LUCIDE_SVG;
+  window.LUCIDE_SVG = (nome) => (typeof original == 'function' && original(nome)) || EXTRA[nome] || '';
+})();
+
 const ADM = {
-  aba: 'posts',
+  aba: 'denuncias',
+  denuncias: null,
   posts: null,
   comentarios: null,
   usuarios: null,
@@ -38,9 +91,9 @@ const souSuperAdmin = () => (ME_ADMIN?.role_level || window.__civvoSessao?.usuar
 const dataHora = (v) => (v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '');
 
 const opcoesDuracao = (id) =>
-  `<select id="${id}" class="in">${DURACOES.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>`;
+  `<select id="${id}" class="in adm-sel">${DURACOES.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>`;
 
-/* texto com links clicáveis (usado pelos tweets do admin) */
+/* texto com links clicáveis (usado pelos diálogos do admin) */
 const linkificar = (t) =>
   esc(t).replace(/https?:\/\/[^\s<]+/g, (u) => {
     const limpo = u.replace(/[.,;:!?)]+$/, '');
@@ -56,6 +109,12 @@ function admCarregar() {
   ADM.carregando = true;
 
   const busca = {
+    denuncias: () =>
+      Promise.all([API.listarDenuncias(), API.listarDenunciasComentarios()]).then(([p, c]) => {
+        ADM.posts = Array.isArray(p) ? p : [];
+        ADM.comentarios = Array.isArray(c) ? c : [];
+        return [];
+      }),
     posts: () => API.listarDenuncias(),
     comentarios: () => API.listarDenunciasComentarios(),
     usuarios: () => API.adminListarUsuarios({ q: ADM.q, tipo: ADM.tipo, status: ADM.moderados ? 'MODERADOS' : '' }),
@@ -79,6 +138,7 @@ function admCarregar() {
 function admRecarregar() {
   ADM.erro = '';
   ADM[ADM.aba] = null;
+  if (ADM.aba == 'denuncias') ADM.posts = ADM.comentarios = null;
   go();
 }
 
@@ -129,6 +189,8 @@ const btnPerigo = (rotulo, onclick, icone = 'trash-2') =>
 
 const nomeSeguro = (n) => esc(String(n || '').replace(/['\\]/g, ''));
 
+const TIPO_POST_ADM = { POST: 'Publicação', CAMPANHA: 'Campanha', VOLUNTARIADO: 'Voluntariado', DIALOGO: 'Diálogo' };
+
 const denCard = (d) => {
   const p = POSTS.find((x) => x.id == d.post_id);
   const texto = d.post_caption ?? (p ? p.text : '');
@@ -145,7 +207,10 @@ const denCard = (d) => {
       <p style="margin:8px 0"><b>Motivo:</b> ${esc(d.reason)}</p>
       <small style="color:var(--mut)">${esc(dia(d.created_at))} · por ${esc(d.autor_denuncia_email || 'usuário #' + d.user_id)}</small>
       <div class="lnk" style="margin-top:10px;display:block">
-        <small style="color:var(--mut)">${esc(nomeOng)}${d.post_type == 'TWEET' ? ' · tweet' : ''}</small>
+        <div class="adm-onde">
+          <span class="tag">Em publicação</span>
+          <small style="color:var(--mut)">${esc(TIPO_POST_ADM[d.post_type] || 'Publicação')} de ${esc(nomeOng)} · #${d.post_id}</small>
+        </div>
         <p style="margin:4px 0 8px">${trecho || '(sem texto)'}</p>
         ${p ? `<a href="#/post/${p.id}">Ver publicação</a>` : `<small style="color:var(--mut)">Publicação #${d.post_id}</small>`}
       </div>
@@ -170,7 +235,10 @@ const comCard = (d) => {
       <p style="margin:8px 0"><b>Motivo:</b> ${esc(d.reason)}</p>
       <small style="color:var(--mut)">${esc(dia(d.created_at))} · por ${esc(d.autor_denuncia_email || 'usuário #' + d.user_id)}</small>
       <div class="lnk" style="margin-top:10px;display:block">
-        <small style="color:var(--mut)">Comentário de ${esc(d.autor_comentario_nome || 'usuário #' + d.comment_user_id)}${d.comment_hidden ? ' · oculto' : ''}</small>
+        <div class="adm-onde">
+          <span class="tag">Em comentário</span>
+          <small style="color:var(--mut)">Escrito por ${esc(d.autor_comentario_nome || 'usuário #' + d.comment_user_id)} · na publicação #${d.comment_post_id}${p && ong(p.ong) ? ' de ' + esc(ong(p.ong).name) : ''}${d.comment_hidden ? ' · oculto' : ''}</small>
+        </div>
         <p style="margin:4px 0 8px">${esc(String(d.comment_content || '').slice(0, 240))}</p>
         ${p ? `<a href="#/post/${p.id}">Ver publicação</a>` : ''}
       </div>
@@ -240,7 +308,7 @@ function askHideComment(id, pid) {
   openModal(
     `<h3 class="md-h">${lc('eye-off', 20)} Ocultar comentário</h3>
      <p style="margin:8px 0 0;color:var(--mut);font-size:13px">O comentário some para todos. Quando o prazo acabar, ele volta sozinho.</p>
-     <label for="hcDur">Por quanto tempo?</label>
+     <label class="adm-lab" for="hcDur">Por quanto tempo?</label>
      ${opcoesDuracao('hcDur')}
      <p class="dn-err" id="hcErr" role="alert"></p>
      <button class="btn full" onclick="admOcultarComentario(${id}, ${pid}, this)">Ocultar</button>`,
@@ -268,19 +336,21 @@ async function admOcultarComentario(id, pid, btn) {
 /* ---------------------------------------------------------------- moderar perfil */
 function abrirModerarUsuario(userId, nome) {
   window.__mdConfirmado = false;
-  const linha = (valor, rotulo, marcado = false) =>
-    `<label class="rd"><input type="radio" name="mdAcao" value="${valor}" ${marcado ? 'checked' : ''} onchange="mdMudou()"> ${rotulo}</label>`;
+  const linha = (valor, titulo, desc, marcado = false) =>
+    `<label class="adm-rd ${valor == 'EXCLUIR' ? 'perigo' : ''}"><input type="radio" name="mdAcao" value="${valor}" ${marcado ? 'checked' : ''} onchange="mdMudou()"><span><b>${titulo}</b><small>${desc}</small></span></label>`;
 
   openModal(
     `<h3 class="md-h">${lc('shield', 20)} Moderar ${esc(nome || 'perfil')}</h3>
-     ${linha('OCULTAR', 'Ocultar perfil (some da busca e do feed, mas a pessoa ainda entra)', true)}
-     ${linha('SUSPENDER', 'Suspender conta (some e não consegue entrar)')}
-     ${linha('RESTAURAR', 'Restaurar (remove ocultação ou suspensão)')}
-     ${souSuperAdmin() ? linha('EXCLUIR', 'Excluir conta permanentemente') : ''}
+     <div style="margin-top:12px">
+     ${linha('OCULTAR', 'Ocultar perfil', 'Some da busca e do feed, mas a pessoa ainda consegue entrar.', true)}
+     ${linha('SUSPENDER', 'Suspender conta', 'Some e a pessoa não consegue entrar.')}
+     ${linha('RESTAURAR', 'Restaurar', 'Remove a ocultação ou a suspensão.')}
+     ${souSuperAdmin() ? linha('EXCLUIR', 'Excluir conta', 'Apaga a conta e todo o conteúdo dela. Não dá para desfazer.') : ''}
+     </div>
      <div id="mdDurBox">
-       <label for="mdDur">Por quanto tempo?</label>
+       <label class="adm-lab" for="mdDur">Por quanto tempo?</label>
        ${opcoesDuracao('mdDur')}
-       <label for="mdMot">Motivo (opcional)</label>
+       <label class="adm-lab" for="mdMot">Motivo (opcional)</label>
        <input id="mdMot" class="in" maxlength="255" autocomplete="off">
      </div>
      <p class="dn-err" id="mdErr" role="alert"></p>
@@ -339,32 +409,96 @@ async function admAplicarModeracao(userId, btn) {
   else go();
 }
 
-/* ---------------------------------------------------------------- tweet do admin */
-function abrirTweetAdmin() {
+/* ---------------------------------------------------------------- diálogo do admin */
+const DG_MAX = 4;
+const DG_IMG_MB = 8;
+const DG_VID_MB = 50;
+let DG_ARQ = []; /* arquivos escolhidos: [{ file, url, video }] */
+
+function abrirDialogoAdmin() {
+  DG_ARQ.forEach((a) => URL.revokeObjectURL(a.url));
+  DG_ARQ = [];
   openModal(
-    `<h3 class="md-h">${lc('message-circle', 20)} Novo tweet</h3>
-     <p style="margin:8px 0 0;color:var(--mut);font-size:13px">Aparece no feed com o selo de administrador. Links são clicáveis.</p>
-     <label for="twTxt">Texto</label>
-     <textarea id="twTxt" class="in" rows="5" maxlength="2000" placeholder="O que você quer comunicar?"></textarea>
-     <p class="dn-err" id="twErr" role="alert"></p>
-     <button class="btn full" onclick="admPublicarTweet(this)">Publicar</button>`,
-    'Novo tweet'
+    `<h3 class="md-h">${lc('message-circle', 20)} Novo diálogo</h3>
+     <p style="margin:8px 0 0;color:var(--mut);font-size:13px">Aparece no feed com o selo de operador da Civvo. Links são clicáveis.</p>
+     <label class="adm-lab" for="dgTxt">Texto</label>
+     <textarea id="dgTxt" class="in" rows="5" maxlength="2000" placeholder="O que você quer comunicar?"></textarea>
+     <span class="adm-lab">Imagens e vídeos <span style="font-weight:400">(até ${DG_MAX})</span></span>
+     <label class="dz" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();document.getElementById('dgArq').click()}">
+       <span class="dz-ic">${lc('upload', 22)}</span>
+       <b>Anexar imagens ou vídeos</b>
+       <small>Imagens até ${DG_IMG_MB} MB · vídeos mp4, webm ou mov até ${DG_VID_MB} MB</small>
+       <input id="dgArq" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" multiple onchange="dgEscolher(this)">
+     </label>
+     <div id="dgPrev" class="dg-prev"></div>
+     <p class="dn-err" id="dgErr" role="alert"></p>
+     <button class="btn full" onclick="admPublicarDialogo(this)">Publicar</button>`,
+    'Novo diálogo'
   );
-  $('#twTxt')?.focus();
+  $('#dgTxt')?.focus();
 }
 
-async function admPublicarTweet(btn) {
-  const caption = ($('#twTxt')?.value || '').trim();
-  const err = $('#twErr');
+function dgEscolher(input) {
+  const err = $('#dgErr');
   err.textContent = '';
-  if (!caption) {
-    err.textContent = 'Escreva alguma coisa para publicar.';
+
+  for (const file of [...input.files]) {
+    const video = file.type.startsWith('video/');
+    const imagem = file.type.startsWith('image/');
+    if (!video && !imagem) {
+      err.textContent = `"${file.name}" não é uma imagem nem um vídeo.`;
+      continue;
+    }
+    if (DG_ARQ.length >= DG_MAX) {
+      err.textContent = `Você pode anexar no máximo ${DG_MAX} arquivos.`;
+      break;
+    }
+    if (file.size > (video ? DG_VID_MB : DG_IMG_MB) * 1024 * 1024) {
+      err.textContent = `"${file.name}" é grande demais (máximo de ${video ? DG_VID_MB : DG_IMG_MB} MB).`;
+      continue;
+    }
+    DG_ARQ.push({ file, video, url: URL.createObjectURL(file) });
+  }
+
+  input.value = '';
+  dgDesenhar();
+}
+
+function dgRemover(i) {
+  const [a] = DG_ARQ.splice(i, 1);
+  if (a) URL.revokeObjectURL(a.url);
+  dgDesenhar();
+}
+
+function dgDesenhar() {
+  const box = $('#dgPrev');
+  if (!box) return;
+  box.innerHTML = DG_ARQ.map(
+    (a, i) => `
+      <div class="dg-it">
+        ${a.video ? `<video src="${esc(a.url)}" muted preload="metadata"></video>` : `<img src="${esc(a.url)}" alt="">`}
+        <span class="dg-tipo">${lc(a.video ? 'video' : 'image', 12)} ${a.video ? 'Vídeo' : 'Imagem'}</span>
+        <button type="button" aria-label="Remover anexo" title="Remover" onclick="dgRemover(${i})">${lc('x', 14)}</button>
+      </div>`
+  ).join('');
+}
+
+async function admPublicarDialogo(btn) {
+  const caption = ($('#dgTxt')?.value || '').trim();
+  const err = $('#dgErr');
+  err.textContent = '';
+  if (!caption && !DG_ARQ.length) {
+    err.textContent = 'Escreva um texto ou anexe uma imagem ou vídeo.';
     return;
   }
 
-  const ok = await comEspera(btn, 'Publicando…', async () => {
+  const dados = new FormData();
+  dados.append('caption', caption);
+  DG_ARQ.forEach((a) => dados.append('midias', a.file));
+
+  const ok = await comEspera(btn, DG_ARQ.some((a) => a.video) ? 'Enviando… vídeos podem demorar' : 'Publicando…', async () => {
     try {
-      await API.adminCriarTweet({ caption, media: [] });
+      await API.adminCriarDialogo(dados);
     } catch (e) {
       err.textContent = msgErro(e, 'Não foi possível publicar.');
       throw e;
@@ -372,10 +506,66 @@ async function admPublicarTweet(btn) {
   });
   if (!ok) return;
 
+  DG_ARQ.forEach((a) => URL.revokeObjectURL(a.url));
+  DG_ARQ = [];
   closeModal();
-  toast('Tweet publicado.');
+  toast('Diálogo publicado.');
   recarregarFeed();
   location.hash = '#/feed';
+}
+
+/* Card do feed: publicações comuns usam o postH original; o diálogo do admin reaproveita o mesmo card
+   (curtir, comentar, compartilhar, denunciar), mas sem o banner de sigla, com selo, texto com links e vídeos. */
+function postItem(p) {
+  const html = postH(p);
+  if (!p || !p.dialogo) return html;
+
+  const molde = document.createElement('template');
+  molde.innerHTML = html.trim();
+  const raiz = molde.content.firstElementChild;
+  if (!raiz) return html;
+  raiz.classList.add('dlg');
+
+  const proprio = (e) => [...e.childNodes].filter((n) => n.nodeType == 3).map((n) => n.textContent).join('').replace(/\s+/g, ' ').trim();
+  const todos = [...raiz.querySelectorAll('*')];
+  const achar = (txt) => (txt ? todos.find((e) => proprio(e) == txt) : null);
+  const trocarTexto = (e, de, para) => {
+    const n = [...e.childNodes].find((x) => x.nodeType == 3 && x.textContent.includes(de));
+    if (n) n.textContent = n.textContent.replace(de, para);
+  };
+
+  const o = ong(p.ong);
+
+  /* nome com o selo laranja */
+  const nome = o && achar(String(o.name).replace(/\s+/g, ' ').trim());
+  if (nome && !raiz.querySelector('.ver-adm')) nome.insertAdjacentHTML('beforeend', VER_ADMIN);
+
+  /* etiqueta e botão do perfil */
+  const etiqueta = achar('Publicação');
+  if (etiqueta) trocarTexto(etiqueta, 'Publicação', 'Diálogo');
+  const verOng = achar('Ver ONG');
+  if (verOng) trocarTexto(verOng, 'Ver ONG', 'Ver perfil');
+
+  /* texto com links clicáveis */
+  const texto = String(p.text || '');
+  const legenda = achar(texto.replace(/\s+/g, ' ').trim());
+  if (legenda) {
+    legenda.classList.add('dlg-txt');
+    legenda.innerHTML = linkificar(texto);
+  }
+
+  /* vídeos (o postH só mostra imagens) */
+  const videos = (p.videos || [])
+    .filter((u) => safeUrl(u))
+    .map((u) => `<video controls preload="metadata" playsinline src="${esc(u)}"></video>`)
+    .join('');
+  if (videos) {
+    const bloco = `<div class="dlg-vid">${videos}</div>`;
+    if (legenda) legenda.insertAdjacentHTML('afterend', bloco);
+    else if (raiz.firstElementChild) raiz.firstElementChild.insertAdjacentHTML('afterend', bloco);
+  }
+
+  return raiz.outerHTML;
 }
 
 /* ---------------------------------------------------------------- telas */
@@ -409,12 +599,13 @@ V.admin = () => {
   const topo = (extra = '') => `
     <div class="top">
       <div><h1>Administração</h1></div>
-      <button class="btn sm" onclick="abrirTweetAdmin()">${lc('plus', 16)} Novo tweet</button>
+      <button class="btn sm" onclick="abrirDialogoAdmin()">${lc('plus', 16)} Novo diálogo</button>
     </div>${extra}`;
   const moldura = (c) => shell(topo(c), 'admin', { rightCol: 0 });
 
   const pend = (l) => (ADM[l] || []).filter((d) => d.status == 'PENDENTE').length;
   const abas = `<nav class="tabs" aria-label="Seções da administração">${[
+    ['denuncias', `Denúncias${ADM.posts && ADM.comentarios ? ` (${pend('posts') + pend('comentarios')})` : ''}`],
     ['posts', `Publicações${ADM.posts ? ` (${pend('posts')})` : ''}`],
     ['comentarios', `Comentários${ADM.comentarios ? ` (${pend('comentarios')})` : ''}`],
     ['usuarios', 'Perfis'],
@@ -426,7 +617,7 @@ V.admin = () => {
     return moldura(`${abas}<div class="card emp" role="alert"><p>${esc(ADM.erro)}</p><button class="btn sm" onclick="admRecarregar()">Tentar de novo</button></div>`);
   }
 
-  if (ADM[ADM.aba] === null) {
+  if (ADM[ADM.aba] === null || (ADM.aba == 'denuncias' && (ADM.posts === null || ADM.comentarios === null))) {
     admCarregar();
     return moldura(`${abas}<div class="card emp" role="status">Carregando…</div>`);
   }
@@ -437,21 +628,28 @@ V.admin = () => {
         <div class="row2">
           <div><input id="admQ" class="in" placeholder="Buscar por nome, e-mail ou @apelido" value="${esc(ADM.q)}" onkeydown="if(event.key=='Enter')admBuscarUsuarios()"></div>
           <div>
-            <select id="admTipo" class="in">
+            <select id="admTipo" class="in adm-sel">
               <option value="" ${ADM.tipo == '' ? 'selected' : ''}>ONGs e doadores</option>
               <option value="ONG" ${ADM.tipo == 'ONG' ? 'selected' : ''}>Só ONGs</option>
               <option value="DOADOR" ${ADM.tipo == 'DOADOR' ? 'selected' : ''}>Só doadores</option>
             </select>
           </div>
         </div>
-        <label class="rd"><input type="checkbox" id="admMod" ${ADM.moderados ? 'checked' : ''}> Só perfis ocultos ou suspensos</label>
+        <label class="adm-rd" style="margin-top:10px"><input type="checkbox" id="admMod" ${ADM.moderados ? 'checked' : ''}> Só perfis ocultos ou suspensos</label>
         <button class="btn sm" style="margin-top:8px" onclick="admBuscarUsuarios()">Buscar</button>
       </div>`;
     const lista = ADM.usuarios.map(usuarioCard).join('');
     return moldura(abas + busca + (lista || '<div class="card emp">Nenhum perfil encontrado.</div>'));
   }
 
-  const lista = ADM[ADM.aba];
+  /* "Denúncias" junta as de publicações e as de comentários, da mais recente para a mais antiga */
+  const todas = ADM.aba == 'denuncias';
+  const lista = todas
+    ? [
+        ...(ADM.posts || []).map((d) => ({ ...d, _lista: 'posts' })),
+        ...(ADM.comentarios || []).map((d) => ({ ...d, _lista: 'comentarios' })),
+      ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    : ADM[ADM.aba];
   const conta = (s) => lista.filter((d) => d.status == s).length;
   const filtros = [
     ['TODAS', `Todas (${lista.length})`],
@@ -465,7 +663,7 @@ V.admin = () => {
 
   const cards = lista
     .filter((d) => ADM.filtro == 'TODAS' || d.status == ADM.filtro)
-    .map(ADM.aba == 'posts' ? denCard : comCard)
+    .map((d) => ((todas ? d._lista : ADM.aba) == 'posts' ? denCard(d) : comCard(d)))
     .join('');
 
   return moldura(abas + sub + (cards || '<div class="card emp">Nenhuma denúncia nesta lista.</div>'));

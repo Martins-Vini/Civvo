@@ -278,5 +278,5 @@ export const adminOcultarComentario = (commentId, duracaoHoras = null) =>
     doEnvio('POST', `/admin/comentarios/${id(commentId)}/ocultar`, { duracao_horas: duracaoHoras });
 export const adminMostrarComentario = (commentId) => doEnvio('POST', `/admin/comentarios/${id(commentId)}/mostrar`);
 
-/* tweet do admin: { caption, media: [{ url, type: 'IMAGE' | 'VIDEO' }] } */
-export const adminCriarTweet = (payload) => doEnvio('POST', '/admin/tweets', payload);
+/* diálogo do admin: FormData com caption e até 4 arquivos no campo "midias" (imagens ou vídeos) */
+export const adminCriarDialogo = (payload) => doEnvio('POST', '/admin/dialogos', payload);

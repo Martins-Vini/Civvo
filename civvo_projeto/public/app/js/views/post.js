@@ -364,7 +364,7 @@ V.post = (id) => {
       <a class="btn light sm" href="#/feed">← Feed</a>
       ${ROLE == 'admin' ? `<button class="btn ghost sm" style="color:var(--bad)" onclick="admConfirmarExcluirPost(${p.id})">${lc('trash-2', 16)} Excluir publicação</button>` : ''}
     </div>
-    ${postH(p)}
+    ${postItem(p)}
     <div class="card" style="padding:16px">
       <h4 style="margin-bottom:8px">Comentários</h4>
       <div id="cmts">${nest(p.id) || '<p class="emp">Carregando comentários...</p>'}</div>

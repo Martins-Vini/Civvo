@@ -80,7 +80,7 @@ V.feed = () => {
 const PAG = 8;
 let FEED_N = PAG;
 
-const feedPosts = () => POSTS.slice(0, FEED_N).map(postH).join('');
+const feedPosts = () => POSTS.slice(0, FEED_N).map(postItem).join('');
 
 const feedFim = () => {
   if (POSTS.length > FEED_N) {
@@ -118,7 +118,7 @@ function observarMais() {
 
       const de = FEED_N;
       FEED_N += PAG;
-      m.insertAdjacentHTML('beforebegin', POSTS.slice(de, FEED_N).map(postH).join(''));
+      m.insertAdjacentHTML('beforebegin', POSTS.slice(de, FEED_N).map(postItem).join(''));
 
       if (POSTS.length > FEED_N) {
         observarMais();
