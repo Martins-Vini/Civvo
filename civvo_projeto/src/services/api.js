@@ -25,9 +25,6 @@ function encerrarSessao() {
 }
 
 export async function apiRequest(endpoint, { method = 'GET', dados = null, autenticado = false } = {}) {
-    // FormData (upload de imagem de verdade) precisa ir sem Content-Type: o navegador define sozinho
-    // o "multipart/form-data; boundary=..." correto, que é o que o multer espera no back-end.
-    // Se a gente fixar 'application/json' aqui, o back não consegue separar os arquivos e o upload quebra.
     const ehFormData = typeof FormData !== 'undefined' && dados instanceof FormData;
 
     const headers = {
@@ -125,8 +122,6 @@ export const historicoVoluntariado = (userId) =>
 export const toggleSeguir = (payload) => doEnvio('POST', '/followers/toggle', payload);
 export const listarSeguidores = (userId) => doGet(`/followers/${id(userId)}/followers`);
 export const listarSeguindo = (userId) => doGet(`/followers/${id(userId)}/following`);
-/* contadores de qualquer usuário (USERS.id): { seguidores, seguindo, euSigo, segueMe }.
-   Montado a partir das listas de seguidores e de quem segue (rotas que já existem). */
 export const contagensUsuario = async (userId) => {
     const [a, b] = await Promise.all([listarSeguidores(userId), listarSeguindo(userId)]);
     const lista = (x) => (Array.isArray(x) ? x : x?.lista || x?.followers || x?.seguidores || x?.following || x?.seguindo || []);
@@ -141,15 +136,11 @@ export const contagensUsuario = async (userId) => {
         segueMe: !!meuId && seguindo.some(eh),
     };
 };
-/* seguir/deixar de seguir uma ONG (id do perfil da ONG, o mesmo de POSTS.ong_id) */
 export const toggleSeguirOng = (ongId) => doEnvio('POST', '/followers/toggle', { ongId });
-/* ids das ONGs que eu sigo */
 export const minhasOngsSeguidas = () => doGet('/followers/me/ongs');
-/* seguir/deixar de seguir um doador direto pelo USERS.id dele (rota genérica, diferente da de ONG) */
 export const seguirDoador = (userId) => doEnvio('POST', '/followers', { followingId: userId });
 export const deixarDeSeguirDoador = (userId) => doEnvio('DELETE', `/followers/${id(userId)}`);
 export const contagensOng = (ongId) => doGet(`/followers/ong/${id(ongId)}/contagens`);
-/* tipo: 'seguidores' | 'seguindo' */
 export const listaOng = (ongId, tipo) => doGet(`/followers/ong/${id(ongId)}/${id(tipo)}`);
 export const minhaListaSeguindo = () => doGet('/followers/me/seguindo');
 
@@ -160,7 +151,6 @@ export const marcarNotificacoesLidas = () => doEnvio('PUT', '/notificacoes/lidas
 /* ---- Momentos (stories) ---- */
 export const listarMomentos = () => doGet('/moments');
 export const criarMomento = (payload) => doEnvio('POST', '/moments', payload);
-/* upload de arquivo de verdade (FormData: image, caption, duracao_horas) */
 export const criarMomentoUpload = (formData) => doEnvio('POST', '/moments/upload', formData);
 export const momentosVistos = () => doGet('/moments/vistos');
 export const marcarMomentoVisto = (momentId) => doEnvio('POST', `/moments/${id(momentId)}/visto`);
@@ -170,7 +160,6 @@ export const excluirMomento = (momentId) => doEnvio('DELETE', `/moments/${id(mom
 export const doar = (payload) => doEnvio('POST', '/donations', payload);
 export const buscarDoacao = (donationId) => doGet(`/donations/${id(donationId)}`);
 export const minhasDoacoes = () => doGet('/donations/minhas').then((r) => r.donations || []);
-/* só funciona com PAYMENT_PROVIDER=mock e fora de produção (o back recusa com 404 nos outros casos) */
 export const simularPagamentoDoacao = (donationId) => doEnvio('POST', `/donations/${id(donationId)}/simular-pagamento`);
 
 /* ---- Perfil do doador ---- */
@@ -195,15 +184,19 @@ export const movimentarRecurso = (itemId, payload) => doEnvio('POST', `/resource
 export const historicoRecurso = (itemId) => doGet(`/resources/${id(itemId)}/historico`).then((r) => r.movimentos || []);
 export const excluirRecurso = (itemId) => doEnvio('DELETE', `/resources/${id(itemId)}`);
 
-/* ---- Painel de gestão: Finanças ---- */
+/* ---- Painel de gestão: Finanças (/api/finance) ---- */
 const periodoQS = (inicio, fim) => `?inicio=${encodeURIComponent(inicio || '')}&fim=${encodeURIComponent(fim || '')}`;
-export const financasResumo = (inicio, fim) => doGet(`/financas/resumo${periodoQS(inicio, fim)}`);
-export const financasSerie = (inicio, fim) => doGet(`/financas/serie${periodoQS(inicio, fim)}`).then((r) => r.serie || []);
-export const financasSaidasPorCategoria = (inicio, fim) => doGet(`/financas/saidas-por-categoria${periodoQS(inicio, fim)}`).then((r) => r.categorias || []);
-export const financasEntradasPorOrigem = (inicio, fim) => doGet(`/financas/entradas-por-origem${periodoQS(inicio, fim)}`).then((r) => r.origens || []);
-export const financasLancamentos = (inicio, fim) => doGet(`/financas/lancamentos${periodoQS(inicio, fim)}`).then((r) => r.lancamentos || []);
-export const criarLancamentoFinanceiro = (payload) => doEnvio('POST', '/financas/lancamentos', payload).then((r) => r.lancamento);
-export const excluirLancamentoFinanceiro = (lancamentoId) => doEnvio('DELETE', `/financas/lancamentos/${id(lancamentoId)}`);
+export const financasResumo = (inicio, fim) => doGet(`/finance/resumo${periodoQS(inicio, fim)}`);
+export const financasSerie = (inicio, fim) => doGet(`/finance/serie${periodoQS(inicio, fim)}`).then((r) => r.serie || []);
+export const financasSaidasPorCategoria = (inicio, fim) => doGet(`/finance/saidas-por-categoria${periodoQS(inicio, fim)}`).then((r) => r.categorias || []);
+export const financasEntradasPorOrigem = (inicio, fim) => doGet(`/finance/entradas-por-origem${periodoQS(inicio, fim)}`).then((r) => r.origens || []);
+export const financasLancamentos = (inicio, fim) => doGet(`/finance/lancamentos${periodoQS(inicio, fim)}`).then((r) => r.lancamentos || []);
+export const criarLancamentoFinanceiro = (payload) => doEnvio('POST', '/finance/lancamentos', payload).then((r) => r.lancamento);
+export const excluirLancamentoFinanceiro = (lancamentoId) => doEnvio('DELETE', `/finance/lancamentos/${id(lancamentoId)}`);
+
+/* ---- Painel de gestão: Voluntários (/api/volunteers) ---- */
+export const listarVoluntarios = () => doGet('/volunteers');
+export const removerVoluntario = (applicationId) => doEnvio('DELETE', `/volunteers/${id(applicationId)}`);
 
 /* ---- ONG ---- */
 export const perfilOng = () => doGet('/ong/perfil');
@@ -216,18 +209,16 @@ export const perfilOngPublico = (ongId) => doGet(`/perfil/ong/${id(ongId)}`);
 export const perfilDoadorPublico = (userId) => doGet(`/perfil/doador/${id(userId)}`);
 export const ongIdPorUsuario = (userId) => doGet(`/perfil/ong-por-usuario/${id(userId)}`);
 export const buscarPerfis = (q, tipo) => doGet(`/buscar?q=${encodeURIComponent(q || '')}&tipo=${encodeURIComponent(tipo || '')}`);
-/* FormData: image + tipo ('avatar' | 'banner') */
 export const enviarImagemPerfil = (formData) => doEnvio('POST', '/perfil/imagem', formData);
 
-/* ---- Chat (ver CHAT_BACKEND.md) ---- */
-/* cria (ou devolve) a conversa com outro usuário: { conversationId }. receiverId = USERS.id do outro lado */
+/* ---- Chat ---- */
 export const chatGarantirConversa = (receiverId) => doEnvio('POST', '/chat/conversation', { receiverId });
 export const chatListarConversas = () => doGet('/chat/conversations');
 export const chatListarMensagens = (conversationId) => doGet(`/chat/conversations/${id(conversationId)}/messages`);
 export const chatMarcarLida = (conversationId) => doEnvio('PUT', `/chat/conversations/${id(conversationId)}/read`);
-/* FormData: file → { url, name, size } */
-/* Upload com barra de progresso (fetch não informa o progresso do envio; por isso XMLHttpRequest).
-   onProgress(0..100). Devolve { url, name, size }. */
+export const chatPrivacidade = () => doGet('/chat/privacidade');
+export const chatDefinirPrivacidade = (ocultarPresenca) => doEnvio('PUT', '/chat/privacidade', { ocultarPresenca: !!ocultarPresenca });
+
 export function chatEnviarArquivo(formData, onProgress) {
     return new Promise((resolve, reject) => {
         const token = lerSessao()?.token;
@@ -272,7 +263,6 @@ const statusInvalido = (status) =>
 
 export const adminMe = () => doGet('/admin/me');
 
-/* denúncias de publicações e de comentários */
 export const listarDenuncias = () => doGet('/admin/denuncias');
 export const atualizarDenuncia = (denunciaId, status) =>
     statusInvalido(status) || doEnvio('PUT', `/admin/denuncias/${id(denunciaId)}`, { status });
@@ -280,20 +270,44 @@ export const listarDenunciasComentarios = () => doGet('/admin/denuncias/comentar
 export const atualizarDenunciaComentario = (denunciaId, status) =>
     statusInvalido(status) || doEnvio('PUT', `/admin/denuncias/comentarios/${id(denunciaId)}`, { status });
 
-/* perfis: status = '' | 'MODERADOS'; tipo = '' | 'ONG' | 'DOADOR' */
 export const adminListarUsuarios = ({ q = '', tipo = '', status = '' } = {}) =>
     doGet(`/admin/usuarios?q=${encodeURIComponent(q)}&tipo=${encodeURIComponent(tipo)}&status=${encodeURIComponent(status)}`).then((r) => r.usuarios || []);
-/* payload: { acao: 'OCULTAR' | 'SUSPENDER' | 'RESTAURAR', duracao_horas: número | null (permanente), motivo } */
 export const adminModerarUsuario = (userId, payload) => doEnvio('POST', `/admin/usuarios/${id(userId)}/moderar`, payload);
 export const adminExcluirUsuario = (userId) => doEnvio('DELETE', `/admin/usuarios/${id(userId)}`);
 
-/* publicações e comentários */
 export const adminExcluirPost = (postId) => doEnvio('DELETE', `/admin/posts/${id(postId)}`);
 export const adminExcluirComentario = (commentId) => doEnvio('DELETE', `/admin/comentarios/${id(commentId)}`);
 export const adminOcultarComentario = (commentId, duracaoHoras = null) =>
     doEnvio('POST', `/admin/comentarios/${id(commentId)}/ocultar`, { duracao_horas: duracaoHoras });
 export const adminMostrarComentario = (commentId) => doEnvio('POST', `/admin/comentarios/${id(commentId)}/mostrar`);
 
-/* diálogo do admin: FormData com caption e até 4 arquivos no campo "midias" (imagens ou vídeos) */
 export const adminCriarDialogo = (payload) => doEnvio('POST', '/admin/dialogos', payload);
 export const adminEditarDialogo = (postId, caption) => doEnvio('PUT', `/admin/dialogos/${id(postId)}`, { caption });
+
+/* Garante disponibilidade via objeto global API caso algum script não use import ESM */
+if (typeof window !== 'undefined') {
+    window.API = Object.assign(window.API || {}, {
+        listarDemandas,
+        criarDemanda,
+        atualizarDemanda,
+        moverDemanda,
+        excluirDemanda,
+        listarRecursos,
+        criarRecurso,
+        atualizarRecurso,
+        movimentarRecurso,
+        historicoRecurso,
+        excluirRecurso,
+        financasResumo,
+        financasSerie,
+        financasSaidasPorCategoria,
+        financasEntradasPorOrigem,
+        financasLancamentos,
+        criarLancamentoFinanceiro,
+        excluirLancamentoFinanceiro,
+        listarVoluntarios,
+        removerVoluntario,
+        perfilOngPublico,
+        ongIdPorUsuario,
+    });
+}

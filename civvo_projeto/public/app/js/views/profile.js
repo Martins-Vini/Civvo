@@ -219,6 +219,7 @@ function dadosOng(p) {
     userId: p.user_id ?? null /* USERS.id da ONG: é o id usado no chat */,
     admin: !!p.is_admin /* perfil de administrador: selo laranja */,
   };
+  if (p.is_verified !== undefined) d.ver = !!p.is_verified; /* calculado pelo back (13 pendências) */
   if (p.chave_pix !== undefined) d.pix = p.chave_pix || '';
   if (p.endereco !== undefined) d.end = { cep: e.cep || '', estado: e.estado || '', rua: e.rua || '', bairro: e.bairro || '', cidade: e.cidade || '' };
   return d;
@@ -230,9 +231,9 @@ function carregarPerfilOng(id) {
 
   API.perfilOngPublico(id)
     .then((r) => {
+      /* o selo (dados.ver) vem de r.is_verified, calculado pelo back; o perfil público não traz
+         endereco/telefone, então recalcular aqui pelas pendências nunca dava "completo" */
       const dados = dadosOng(r);
-      /* selo de verificado (como o do Instagram): perfil sem nenhuma pendência */
-      dados.ver = pendenciasOng({ ...r, tipo: 'ONG' }).length === 0;
       ONG_PERFIL[id] = { dados, ts: Date.now() };
     })
     .catch((e) => {
@@ -248,6 +249,9 @@ function carregarPerfilOng(id) {
 
 /* ---- pendências do perfil da ONG ---- */
 const PEND_TOTAL = 13;
+/* campos de ONG que o administrador não tem: não geram pendência para ele */
+const PEND_ADMIN_FORA = ['epBio', 'epCausas', 'epCnae', 'epPix', 'epMis', 'epObj', 'epGes', 'epGov'];
+const pendTotalDe = (p) => (p && p.is_admin ? PEND_TOTAL - PEND_ADMIN_FORA.length : PEND_TOTAL);
 
 function pendenciasOng(p = typeof PERFIL_ME !== 'undefined' ? PERFIL_ME : null) {
   if (!p || p.tipo !== 'ONG') return [];
@@ -270,19 +274,22 @@ function pendenciasOng(p = typeof PERFIL_ME !== 'undefined' ? PERFIL_ME : null) 
     ['epS_instagram', 'link', 'Redes sociais', !temRede],
   ]
     .filter((i) => i[3])
+    .filter((i) => !(p.is_admin && PEND_ADMIN_FORA.includes(i[0])))
     .map(([campo, icone, rotulo]) => ({ campo, icone, rotulo }));
 }
 
 function pendCard(acao = 'irEditar') {
   if (typeof PERFIL_ME === 'undefined' || !PERFIL_ME) return '';
   const lista = pendenciasOng();
+  const adm = !!PERFIL_ME.is_admin;
+  const total = pendTotalDe(PERFIL_ME);
 
   if (!lista.length) {
-    return `<div class="pend ok" role="status">${lc('circle-check', 22)}<div><b>Perfil completo!</b><small>Sua ONG está com todas as informações preenchidas.</small></div></div>`;
+    return `<div class="pend ok" role="status">${lc('circle-check', 22)}<div><b>Perfil completo!</b><small>${adm ? 'Seu perfil está com todas as informações preenchidas.' : 'Sua ONG está com todas as informações preenchidas.'}</small></div></div>`;
   }
 
-  const feitos = PEND_TOTAL - lista.length;
-  const pct = Math.round((feitos / PEND_TOTAL) * 100);
+  const feitos = total - lista.length;
+  const pct = Math.round((feitos / total) * 100);
 
   return `
     <div class="pend" role="alert">
@@ -290,7 +297,7 @@ function pendCard(acao = 'irEditar') {
         ${lc('triangle-alert', 24)}
         <div>
           <b>Perfil incompleto: ${lista.length} ${lista.length > 1 ? 'pendências' : 'pendência'}</b>
-          <small>Perfis completos passam mais confiança para quem quer doar.</small>
+          <small>${adm ? 'Complete as informações do seu perfil.' : 'Perfis completos passam mais confiança para quem quer doar.'}</small>
         </div>
         <span class="pend-pct">${pct}%</span>
       </div>
@@ -376,6 +383,9 @@ function abrirFotoEl(el) {
   `;
   document.head.appendChild(st);
 })();
+
+/* selo azul do quadro "transparência" do perfil (ONG com as 13 pendências preenchidas) */
+const VER_TRANSP = `<span role="button" tabindex="0" aria-label="ONG 100% transparente" title="Esta ONG é 100% transparente: preencheu todas as informações do perfil." style="display:inline-flex;vertical-align:-4px;cursor:pointer" onclick="toast('Esta ONG é 100% transparente: preencheu todas as informações do perfil.')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"><svg width="26" height="26" viewBox="0 0 24 24" fill="#1d9bf0" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></svg></span>`;
 
 const kv = (k, v) =>
   `<div class="kv"><small>${k}</small><b>${v ? esc(v) : 'Não informado'}</b></div>`;
@@ -739,8 +749,8 @@ V.ong = (id, sec = 'publicacoes') => {
     : `<div class="acts">
          ${ROLE == 'admin' ? '' : `<a class="btn sm" href="${op ? '#/doar/' + op.id : '#'}" ${op ? '' : 'aria-disabled="true"'}>Doar</a>`}
          <button class="btn light sm" data-fo="${o.id}" aria-pressed="${f}" onclick="toggleSet(FOLLOW, ${o.id})">${f ? 'Seguindo' : 'Seguir'}</button>
-         ${ROLE == 'admin' ? '' : `<button class="btn ghost sm" ${EB()} data-on="Candidatura enviada" data-off="Quero ser voluntário" aria-pressed="${v}" onclick="volunteer(${o.id}, null, this)">${v ? 'Candidatura enviada' : 'Quero ser voluntário'}</button>
-         <button class="btn ghost sm" onclick="chatAbrirComOng(${o.id})">Mensagem</button>`}
+         ${ROLE == 'admin' || ehAdminOng(o) ? '' : `<button class="btn ghost sm" ${EB()} data-on="Candidatura enviada" data-off="Quero ser voluntário" aria-pressed="${v}" onclick="volunteer(${o.id}, null, this)">${v ? 'Candidatura enviada' : 'Quero ser voluntário'}</button>`}
+         ${ROLE == 'admin' ? '' : `<button class="btn ghost sm" onclick="chatAbrirComOng(${o.id})">Mensagem</button>`}
          ${ROLE == 'admin' && o.userId && !ehAdminOng(o) ? `<button class="btn ghost sm" style="color:var(--bad)" onclick="abrirModerarUsuario(${o.userId}, '${nomeSeguro(o.name)}')">${lc('shield', 16)} Moderar</button>` : ''}
        </div>`;
 
@@ -757,7 +767,10 @@ V.ong = (id, sec = 'publicacoes') => {
     [nSeguidores, 'seguidores', `abrirLista('seguidores', ${o.id})`],
     [nSeguindo, 'seguindo', `abrirLista('seguindo', ${o.id})`],
     [camps.length, 'campanhas', `abrirCampanhas(${o.id})`],
-    [ehAdminOng(o) ? VER_ADMIN_SOLO : o.transp || '—', ehAdminOng(o) ? 'operador Civvo' : 'transparência'],
+    [
+      ehAdminOng(o) ? VER_ADMIN_SOLO : o.ver ? VER_TRANSP : o.transp || '—',
+      ehAdminOng(o) ? 'operador Civvo' : o.ver ? '100% transparente' : 'transparência',
+    ],
   ];
 
   const sections = [

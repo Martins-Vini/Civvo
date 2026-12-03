@@ -500,6 +500,8 @@ function editarPerfilReal() {
 
   const p = PERFIL_ME;
   const ehOng = p.tipo === 'ONG';
+  /* administrador usa a mesma linha de ONGS_PROFILES, mas não é ONG: sem seções de ONG nem pendências delas */
+  const ehAdm = ROLE == 'admin' || !!p.is_admin;
 
   if (!EPF || EPF.ref !== p) {
     EPF = {
@@ -555,7 +557,9 @@ function editarPerfilReal() {
   ).replace('id="epCapa"', 'id="epCapa"');
 
   /* --- campos por tipo de conta --- */
-  const dados = ehOng
+  const dados = ehAdm
+    ? grpI('shield', 'Dados do administrador', FI('epNome', 'user', 'Nome de exibição', p.nome_fantasia))
+    : ehOng
     ? grpI(
         'building-2',
         'Identidade da ONG',
@@ -685,11 +689,16 @@ async function saveProfileReal(btn) {
   e.textContent = '';
 
   const ehOng = p.tipo === 'ONG';
+  const ehAdm = ROLE == 'admin' || !!p.is_admin;
   const d = {};
 
   if (v('epPix') && !pixTipo(v('epPix'))) return falha(PIX_ERRO, 'epPix');
 
-  if (ehOng) {
+  if (ehAdm) {
+    /* só o nome: os demais campos de ONG não são enviados, então o back-end os mantém como estão */
+    if (!v('epNome')) return falha('Informe o seu nome.', 'epNome');
+    d.nome_fantasia = v('epNome');
+  } else if (ehOng) {
     if (!v('epNome')) return falha('Informe o nome da ONG.', 'epNome');
     Object.assign(d, {
       nome_fantasia: v('epNome'),

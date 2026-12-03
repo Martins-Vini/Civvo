@@ -425,6 +425,7 @@ function mvDesenhar() {
             ${av(o.name, o.h, 34, o.logo)}
             <span style="min-width:0"><b>${esc(o.name)}</b><small>${esc(quando)}</small></span>
           </button>
+          <button class="mv-btn" aria-label="Compartilhar momento" title="Compartilhar" onclick="mvCompartilhar()">${lc('share-2', 20)}</button>
           <button class="mv-btn" id="mvPlay" aria-label="Pausar" title="Pausar" onclick="mvPausar(!MV.pausado)">${lc('pause', 20)}</button>
           ${grp.own ? `<button class="mv-btn" aria-label="Mais opções" title="Mais opções" onclick="mvMenu()">${lc('ellipsis', 22)}</button>` : ''}
         </div>
@@ -434,9 +435,7 @@ function mvDesenhar() {
         ${grp.own || ROLE == 'admin' ? '' : `<div class="mv-reply">
             <input id="mvReplyIn" aria-label="Responder ao momento" placeholder="Responder…" maxlength="500" autocomplete="off"
                    onfocus="mvPausar(true)" onblur="mvPausar(false)"
-                   onkeydown="if(event.key==='Enter'){event.preventDefault();mvResponder()}">
-            <button class="mv-btn" aria-label="Enviar resposta" title="Enviar" onclick="mvResponder()">${lc('send', 22)}</button>
-          </div>`}
+                   onkeydown="if(event.key==='Enter'){event.preventDefault();mvResponder()}">          </div>`}
       </div>
     </div>
     <button class="mv-btn mv-nav" aria-label="Próximo" title="Próximo" onclick="mvProx()">${lc('chevron-right', 26)}</button>
@@ -627,6 +626,88 @@ function mvAviso(txt) {
   d.textContent = txt;
   card.appendChild(d);
   setTimeout(() => d.remove(), 2600);
+}
+
+/* ---- compartilhar o momento: no chat da Civvo ou fora (WhatsApp, Instagram…) ---- */
+function mvCompartilhar() {
+  if (!MV) return;
+  if (ROLE == 'admin') return mvCompartilharFora(); /* o admin não tem chat */
+
+  const card = document.querySelector('#mv .mv-card');
+  if (!card) return;
+  card.querySelector('.mv-menu')?.remove();
+  card.querySelector('.mv-confirm')?.remove();
+  mvPausar(true);
+  MV.confirmando = true;
+
+  const d = document.createElement('div');
+  d.className = 'mv-confirm';
+  d.innerHTML = `
+    <div role="dialog" aria-label="Compartilhar momento">
+      <p><b>Compartilhar momento</b></p>
+      <div class="acoes" style="flex-direction:column">
+        <button onclick="mvCompartilharChat()">Enviar no chat da Civvo</button>
+        <button onclick="mvCompartilharFora()">Compartilhar fora (WhatsApp, Instagram…)</button>
+        <button onclick="mvCancelarExclusao()">Cancelar</button>
+      </div>
+    </div>`;
+  card.appendChild(d);
+  d.querySelector('button')?.focus();
+}
+
+/* fecha o visualizador e abre o seletor de conversas (o modal do chat ficaria por baixo do visualizador) */
+function mvCompartilharChat() {
+  if (!MV) return;
+  const m = MV.grupos[MV.g].imgs[MV.i];
+  if (!DEMO && m.id == null) {
+    mvCancelarExclusao();
+    return mvAviso('Não foi possível identificar este momento.');
+  }
+  const payload = { tipo: 'MOMENT_SHARE', momentId: m.id, midiaUrl: m.src };
+  mvFechar(true);
+  abrirCompartilharNaCivvo(payload);
+}
+
+/* Momento expira e não tem página própria: fora da Civvo vai a imagem (quando o aparelho aceita) e o link do perfil da ONG */
+async function mvCompartilharFora() {
+  if (!MV) return;
+  const grp = MV.grupos[MV.g];
+  const m = grp.imgs[MV.i];
+  const o = ong(grp.o) || { name: 'ONG' };
+  const url = location.href.split('#')[0] + '#/ong/' + grp.o;
+  const texto = m.caption ? `${o.name}: ${m.caption}`.slice(0, 120) : `Momento de ${o.name} na Civvo`;
+
+  document.querySelector('#mv .mv-confirm')?.remove();
+  MV.confirmando = false;
+  mvPausar(true);
+
+  try {
+    if (navigator.share) {
+      let arquivos = [];
+      try {
+        const blob = await (await fetch(m.src)).blob();
+        const f = new File([blob], 'momento.jpg', { type: blob.type || 'image/jpeg' });
+        if (navigator.canShare && navigator.canShare({ files: [f] })) arquivos = [f];
+      } catch (e) {
+        /* sem a imagem: compartilha só o link */
+      }
+      await navigator.share(arquivos.length ? { files: arquivos, text: `${texto}\n${url}` } : { title: o.name, text: texto, url });
+    } else {
+      await navigator.clipboard.writeText(url);
+      mvAviso('Link copiado.');
+    }
+  } catch (e) {
+    if (e.name != 'AbortError') {
+      try {
+        await navigator.clipboard.writeText(url);
+        mvAviso('Link copiado.');
+      } catch (e2) {
+        mvAviso('Não foi possível compartilhar.');
+      }
+    }
+  } finally {
+    if (MV) mvPausar(false);
+  }
 }
 
 /* ---- menu e exclusão (só a ONG dona) ---- */

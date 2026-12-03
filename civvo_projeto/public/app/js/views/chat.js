@@ -78,6 +78,10 @@ function chatPreview(m) {
   if (!m) return 'Nenhuma mensagem ainda';
   if (m.status == 'erro') return 'Mensagem não enviada';
   if (m.apagada) return m.minha ? 'Você apagou esta mensagem' : 'Mensagem apagada';
+  if (m.tipoCompartilhado) {
+    const r = { post_share: 'Publicação compartilhada', profile_share: 'Perfil compartilhado', moment_share: 'Momento compartilhado', moment_reply: 'Resposta a um Momento' }[m.tipoCompartilhado];
+    if (r) return (m.minha ? 'Você: ' : '') + r;
+  }
   const t = { TEXT: m.texto, IMAGE: m.texto || 'Foto', VIDEO: 'Vídeo', AUDIO: `Áudio (${chatDur(m.audio_segundos)})`, FILE: chatNomeArquivo(m) }[m.tipo] || '';
   return (m.minha ? 'Você: ' : '') + t.replace(/\s+/g, ' ').slice(0, 70);
 }
@@ -307,7 +311,7 @@ function chatCorpoCompartilhado(m) {
   }
 
   /* moment_share e moment_reply: miniatura do Momento */
-  const miniUrl = chatUrl(m.moment?.media_url || m.midia_url);
+  const miniUrl = chatUrl(m.moment?.media_url || m.moment?.mediaUrl || m.midia_url);
   const miniatura = miniUrl
     ? `<img class="bub-img" style="max-width:160px" src="${esc(miniUrl)}" alt="Momento" loading="lazy">`
     : '<div class="bub-img bub-sem" style="max-width:160px">Momento indisponível</div>';

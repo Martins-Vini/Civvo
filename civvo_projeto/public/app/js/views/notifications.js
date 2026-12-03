@@ -38,6 +38,21 @@ function recarregarAvisos() {
 }
 
 const avisoCard = (n) => {
+  /* a ONG removeu você de uma vaga de voluntariado */
+  if (n.type === 'VOLUNTARIO_REMOVIDO') {
+    const vaga = String(n.post_caption || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    return `
+      <a class="card" href="${n.post_id ? '#/post/' + n.post_id : '#/ong/' + n.ong_id}" style="display:flex;gap:12px;align-items:center;padding:14px 16px;margin-bottom:10px;color:inherit;${!n.is_read ? 'border-color:var(--mut)' : ''}">
+        ${av(n.ong_nome, (n.ong_id * 70) % 360, 44, n.ong_logo)}
+        <div style="flex:1;min-width:0">
+          <b>${esc(n.ong_nome)}</b> removeu você da vaga de voluntariado${vaga ? ` “${esc(vaga)}”` : ''}.
+          <small style="display:block;color:var(--mut)">${esc(tempoRelativo(n.created_at))}</small>
+        </div>
+        ${!n.is_read ? '<span class="tag" style="margin:0">Novo</span>' : ''}
+      </a>
+    `;
+  }
+
   const txt = AVISO_TXT[n.post_type] || 'publicou algo novo';
   const destino = n.post_id ? `#/post/${n.post_id}` : `#/ong/${n.ong_id}`;
   const novo = !n.is_read;

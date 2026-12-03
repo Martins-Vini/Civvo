@@ -34,7 +34,7 @@ const adaptApi = {
     governanca: [],
     certidoes: {},
     h: (r.ong_id * 70) % 360,
-    ver: false,
+    ver: !!r.is_verified /* selo azul: o feed devolve is_verified (perfil 100% preenchido) */,
     admin: !!r.ong_is_admin || ADMIN_IDS.has(String(r.ong_id)), /* selo laranja: o feed/busca precisam devolver ong_is_admin (ONGS_PROFILES.is_admin) */
   }),
 

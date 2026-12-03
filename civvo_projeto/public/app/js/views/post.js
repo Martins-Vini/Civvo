@@ -182,7 +182,7 @@ function askDelComment(id, pid) {
   openModal(
     `<h3>Excluir comentário?</h3>
      <p style="margin:8px 0 16px">${aviso}</p>
-     <button class="btn full" style="background:var(--bad)" onclick="delComment(${id}, ${pid}, this)">Excluir definitivamente</button>`,
+     <button class="btn full" style="background:var(--bad)" onclick="delComment(${id}, ${pid}, this)">Excluir comentário</button>`,
     'Excluir comentário'
   );
 }
