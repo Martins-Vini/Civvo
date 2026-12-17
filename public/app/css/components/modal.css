@@ -49,3 +49,23 @@
 .cmt p { margin: 2px 0; }
 
 .cprev { max-width: 100%; max-height: 160px; border-radius: 8px; margin-top: 10px; }
+
+/* Entrada suave de modais e toasts */
+.md { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); animation: md-in var(--dur-2) var(--ease) both; }
+.mc { animation: mc-in var(--dur-3) var(--ease-spring) both; }
+@keyframes md-in { from { opacity: 0; } }
+@keyframes mc-in { from { opacity: 0; transform: translateY(14px) scale(.96); } }
+
+/* Toasts empilháveis */
+.toasts { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 70; display: flex; flex-direction: column; gap: 8px; align-items: center; width: max-content; max-width: 92vw; pointer-events: none; }
+.toasts .toast { position: relative; left: auto; bottom: auto; transform: none; display: flex; align-items: center; gap: 10px; overflow: hidden; pointer-events: auto; cursor: pointer; box-shadow: var(--sh-3); animation: toast-in var(--dur-3) var(--ease-spring) both; }
+.toasts .toast.saindo { animation: toast-out .22s ease-in forwards; }
+.toasts .toast::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: currentColor; opacity: .35; transform-origin: left; animation: toast-t 3.2s linear forwards; }
+.toast .tt-i { display: inline-flex; flex: none; }
+.toast.ok .tt-i { color: #6fe0a6; }
+.toast.erro .tt-i { color: #ff9a8f; }
+.t-escuro .toast.ok .tt-i { color: #0b7a47; }
+.t-escuro .toast.erro .tt-i { color: #b8402c; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(14px) scale(.96); } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(8px) scale(.97); } }
+@keyframes toast-t { to { transform: scaleX(0); } }

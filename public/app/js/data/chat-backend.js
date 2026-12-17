@@ -22,7 +22,8 @@ const CHAT_ARQ_MAX = 20 * 1024 * 1024; /* ajuste conforme o limite de upload do 
 const CHAT_TEXTO_MAX = 2000;
 
 /* Regra do banco (trigger trg_check_message_restriction): doador não envia mensagem para doador. */
-const chatPodeConversar = (tipoA, tipoB) => !(tipoA == 'DOADOR' && tipoB == 'DOADOR');
+/* doador ↔ doador agora é permitido: o back cria a conversa como PENDENTE e o outro lado aceita */
+const chatPodeConversar = () => true;
 
 class ChatIndisponivel extends Error {
   constructor() {
@@ -34,7 +35,7 @@ class ChatIndisponivel extends Error {
 const chatMeuTipo = () => (ROLE == 'ong' ? 'ONG' : 'DOADOR');
 const chatMeuId = () => window.__civvoSessao?.usuario?.id ?? null;
 
-const CHAT_TIPOS = ['TEXT', 'IMAGE', 'AUDIO', 'VIDEO', 'FILE', 'POST_SHARE', 'PROFILE_SHARE', 'MOMENT_REPLY'];
+const CHAT_TIPOS = ['TEXT', 'IMAGE', 'AUDIO', 'VIDEO', 'FILE'];
 
 /* reações do back [{ user_id, emoji }] → [{ userId, emoji }] */
 const chatReacoesDoBack = (lista) => (lista || []).map((x) => ({ userId: x.user_id ?? x.userId, emoji: x.emoji }));
@@ -51,18 +52,26 @@ function chatMsgDoBack(r, meuId) {
   const resp = r.reply_to ?? r.replyTo ?? null;
   const lida = !!(r.is_read ?? r.isRead);
 
+  const tipoCompartilhado = String(r.media_type ?? r.mediaType ?? '').toLowerCase();
+
   return {
     id: r.id,
     tipo: CHAT_TIPOS.includes(tipo) ? tipo : 'TEXT',
+    /* post/perfil/momento compartilhado: não é nenhum dos 5 tipos de mídia "normais",
+       então a tela precisa saber qual é esse tipo especial pra montar a prévia certa */
+    tipoCompartilhado: ['post_share', 'profile_share', 'moment_share', 'moment_reply'].includes(tipoCompartilhado)
+      ? tipoCompartilhado
+      : null,
+    sharedPostId: r.shared_post_id ?? r.sharedPostId ?? null,
+    sharedProfileType: r.shared_profile_type ?? r.sharedProfileType ?? null,
+    sharedProfileId: r.shared_profile_id ?? r.sharedProfileId ?? null,
+    momentId: r.moment_id ?? r.momentId ?? null,
+    moment: r.moment ?? null, /* { id, media_url } quando o back já manda a prévia pronta */
     texto: r.content ?? r.texto ?? '',
     midia_url: r.media_url ?? r.mediaUrl ?? '',
     audio_segundos: r.audio_duration_seconds ?? r.audioSeconds ?? 0,
     nome: r.media_name ?? r.mediaName ?? '',
     tamanho: r.media_size ?? r.mediaSize ?? 0,
-    sharedPostId: r.shared_post_id ?? r.sharedPostId ?? null,
-    sharedProfileType: r.shared_profile_type ?? r.sharedProfileType ?? null,
-    sharedProfileId: r.shared_profile_id ?? r.sharedProfileId ?? null,
-    momentId: r.moment_id ?? r.momentId ?? null,
     lida,
     entregue: lida || !!(r.delivered ?? r.isDelivered),
     resposta: resp
@@ -189,13 +198,6 @@ const ChatApi = (() => {
       ouvintes.forEach((fn) => fn({ lidas: true, peerId: peerDoId(conversationId), conversationId }));
     });
 
-    /* meu pedido de conversa foi aceito do outro lado */
-    s.on('chat_request_aceita', (p) => {
-      const conversationId = p?.conversationId ?? p?.conversation_id;
-      statusConversa.set(conversationId, { status: 'ACEITA', requestedByMe: true });
-      ouvintes.forEach((fn) => fn({ pedidoAceito: true, peerId: peerDoId(conversationId), conversationId }));
-    });
-
     /* estado da conexão (a tela mostra "Reconectando…" e bloqueia o envio enquanto estiver fora) */
     let jaConectou = false;
     s.on('connect', () => {
@@ -208,8 +210,6 @@ const ChatApi = (() => {
     s.on('connect_error', () => ouvintes.forEach((fn) => fn({ conexao: false })));
   }
 
-  const statusConversa = new Map(); /* conversationId → { status, requestedByMe } */
-
   async function garantir(peerId) {
     const k = String(peerId);
     if (conversas.has(k)) return conversas.get(k);
@@ -218,7 +218,6 @@ const ChatApi = (() => {
     const c = r.conversationId ?? r.conversation_id ?? r.id;
     if (c == null) throw new Error('Não foi possível abrir a conversa.');
     lembrar({ id: k, conversationId: c });
-    statusConversa.set(c, { status: r.status || 'ACEITA', requestedByMe: !!r.requestedByMe });
     return c;
   }
 
@@ -271,30 +270,10 @@ const ChatApi = (() => {
           },
           ultima: c.ultima ? chatMsgDoBack(c.ultima, meuId) : null,
           naoLidas: Number(c.naoLidas ?? c.unread ?? 0),
-          /* pedido de conversa: 'PENDENTE' até o outro lado aceitar */
-          status: c.status || 'ACEITA',
-          souSolicitante: !!c.requestedByMe,
         };
         lembrar(conv);
-        if (conv.conversationId != null) {
-          statusConversa.set(conv.conversationId, { status: conv.status, requestedByMe: conv.souSolicitante });
-        }
         return conv;
       });
-    },
-
-    /* aceita o pedido de conversa (só quem recebeu o pedido pode chamar) */
-    async aceitarConversa(peerId) {
-      const c = await garantir(peerId);
-      await api().chatAceitarConversa(c);
-      statusConversa.set(c, { status: 'ACEITA', requestedByMe: false });
-      return true;
-    },
-
-    /* status atual da conversa já carregada (não busca no servidor) */
-    statusDaConversa(peerId) {
-      const c = conversas.get(String(peerId));
-      return c != null ? statusConversa.get(c) || { status: 'ACEITA', requestedByMe: false } : { status: 'ACEITA', requestedByMe: false };
     },
 
     async listarMensagens(peerId) {
@@ -340,10 +319,12 @@ const ChatApi = (() => {
         audioSeconds: p.audioSegundos || 0,
         mediaName: nome || null,
         mediaSize: tamanho || null,
-        sharedPostId: p.sharedPostId || null,
-        sharedProfileType: p.sharedProfileType || null,
-        sharedProfileId: p.sharedProfileId || null,
-        momentId: p.momentId || null,
+        /* compartilhamento: tipo 'POST_SHARE' | 'PROFILE_SHARE' | 'MOMENT_SHARE' | 'MOMENT_REPLY'
+           (o back já sabe lidar com esses 4 tipos, só faltava o front mandar os campos) */
+        sharedPostId: p.sharedPostId ?? null,
+        sharedProfileType: p.sharedProfileType ?? null,
+        sharedProfileId: p.sharedProfileId ?? null,
+        momentId: p.momentId ?? null,
         replyToId: p.replyToId || null,
         forwarded: !!p.encaminhada,
       };

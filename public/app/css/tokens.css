@@ -20,3 +20,54 @@
   padding-top: env(safe-area-inset-top,0px);
   padding-bottom: env(safe-area-inset-bottom,0px);
 }
+
+/* ---- Escala visual compartilhada (raios, sombras em camadas, easing, vidro) ---- */
+:root {
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+
+  --ease: cubic-bezier(.22, 1, .36, 1);        /* desacelera no fim: entradas suaves */
+  --ease-spring: cubic-bezier(.34, 1.56, .64, 1); /* leve "pulinho": curtidas, selos */
+  --dur-1: .16s;
+  --dur-2: .28s;
+  --dur-3: .5s;
+
+  /* sombras em duas camadas (contato + difusa); o tema escuro redefine mais forte */
+  --sh-1: 0 1px 2px rgba(31, 57, 69, .06), 0 2px 8px rgba(31, 57, 69, .05);
+  --sh-2: 0 2px 4px rgba(31, 57, 69, .06), 0 10px 26px rgba(31, 57, 69, .10);
+  --sh-3: 0 4px 8px rgba(31, 57, 69, .08), 0 22px 48px rgba(31, 57, 69, .16);
+
+  --grad-pri: linear-gradient(135deg, #39677e 0%, #4f8aa6 100%);
+  --grad-soft: linear-gradient(180deg, color-mix(in srgb, var(--sky) 30%, transparent), transparent);
+  --glass: rgba(255, 255, 255, .78);
+  --glass-line: rgba(255, 255, 255, .55);
+  --ring: 0 0 0 4px color-mix(in srgb, var(--pri) 22%, transparent);
+
+  /* preferências do usuário (Configurações → Acessibilidade) */
+  --zoom: 1;
+}
+
+/* ---- Preferências do usuário (html.compact / html.hc) ---- */
+.main { zoom: var(--zoom, 1); }
+
+html.compact .main { padding: 14px 16px; }
+html.compact .top { margin-bottom: 10px; }
+html.compact .card.post.v2 { margin-bottom: 10px; }
+html.compact .card.post.v2 .ph { padding: 8px 12px; }
+html.compact .card.post.v2 .pb { padding: 8px 12px 2px; }
+html.compact .card.post.v2 .pa { padding: 2px 6px 8px; }
+html.compact .card.post.v2 .pt { font-size: 14px; line-height: 1.45; }
+html.compact .card.post.v2 .prog { margin: 8px 0 6px; padding: 10px 12px; }
+html.compact .set, html.compact .dcard { padding: 14px; margin-bottom: 10px; }
+html.compact .srow { padding: 8px 0; }
+
+html.hc body.t-claro { --line: #6b6b6b; --mut: #2b2b2b; --soft: #e0e0e0; }
+html.hc body.t-escuro { --line: #9a9a9a; --mut: #e6e6e6; --soft: #2a2a2a; }
+html.hc .card, html.hc .gi, html.hc .in { border-width: 2px; }
+html.hc a { text-decoration: underline; }
+html.hc .btn, html.hc .nav { text-decoration: none; }
+html.hc :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; box-shadow: 0 0 0 6px color-mix(in srgb, var(--pri) 35%, transparent); }
+
+kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line); border-bottom-width: 2px; background: var(--soft); color: var(--ink); font: 600 11px/1.5 Poppins, system-ui, sans-serif; text-align: center; }

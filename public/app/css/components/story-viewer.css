@@ -106,3 +106,18 @@
   font-size: 12px;
   pointer-events: none;
 }
+
+/* Entrada, progresso mais suave e reações rápidas */
+.sv { -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); animation: md-in var(--dur-2) var(--ease) both; }
+.sc { animation: mc-in var(--dur-3) var(--ease-spring) both; box-shadow: var(--sh-3); }
+.pg i { height: 3px; transition: height var(--dur-1); }
+.pg i.a b { will-change: width; }
+.sc::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(0, 0, 0, .45) 0%, transparent 22%, transparent 62%, rgba(0, 0, 0, .55) 100%); }
+.sc > * { position: relative; }
+.sc .tz { position: absolute; }
+.rx { display: flex; justify-content: center; gap: 10px; margin-bottom: 10px; z-index: 3; } /* acima da zona de toque .tz, senão o toque vira "próximo Momento" */
+.rx button { width: 42px; height: 42px; border-radius: 50%; font-size: 22px; background: rgba(255, 255, 255, .16); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); transition: transform var(--dur-2) var(--ease-spring), background var(--dur-1); }
+.rx button:hover { transform: scale(1.18) translateY(-3px); background: rgba(255, 255, 255, .28); }
+.rx button:active { transform: scale(.92); }
+.rx-f { position: absolute; bottom: 90px; left: 50%; font-size: 34px; pointer-events: none; z-index: 3; animation: rx-sobe 1.4s var(--ease) forwards; }
+@keyframes rx-sobe { 0% { opacity: 0; transform: translate(-50%, 0) scale(.5); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), -280px) scale(1.5); } }

@@ -125,14 +125,14 @@ const totalAvulso = (plano) => plano.beneficios.reduce((t, b) => t + b.v, 0);
 /* Recursos que dependem de plano pago e quem pode usar cada um.
    Igual a vagas e impulso hoje: a trava só vale no demo, porque o back ainda não devolve o plano nem cobra.
    Quando o back tiver assinatura, troque `!DEMO` por "o plano veio do back" e o resto continua igual. */
-const RECURSOS = {
+const RECURSOS_PLANO = {
   chat: { ong: 'PRO', doador: 'APOIADOR' },
   impulso: { ong: 'PRO' },
   relatorios: { ong: 'PRO' },
   valorLivre: { doador: 'APOIADOR' },
 };
 
-const temRecurso = (r) => !DEMO || (RECURSOS[r] || {})[ROLE] === planoAtual();
+const temRecurso = (r) => !DEMO || (RECURSOS_PLANO[r] || {})[ROLE] === planoAtual();
 
 /* Aviso padrão quando alguém tenta usar um recurso que o plano dele não inclui. */
 const UPSELL = {

@@ -61,6 +61,7 @@ function criar({ recursos = true, demo = false } = {}) {
     addEventListener() {}, MutationObserver: class { observe() {} }, Notification: undefined, Audio: class {},
     DEMO: demo, ROLE: 'doador', ME_ONG: null, POSTS: [], CHATS: [],
     esc: (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+    API: { ongIdPorUsuario: async () => ({ ong_id: null }) },
     $: () => null, toast: (t) => logs.toasts.push(t),
     openModal: (h, l) => logs.modais.push({ h, l }), closeModal: () => { logs.fechou = (logs.fechou || 0) + 1; },
     rotaAtual: () => 'chats', go() {}, shell: (h) => h, V: {}, av: () => '', ong: () => null, openViewer() {}, emBreve() {},
@@ -426,4 +427,34 @@ test('demo: carrega sem erro e esconde os recursos novos', async () => {
   assert.equal(d.ev('ChatBackend.recursos'), false);
   assert.doesNotThrow(() => d.ev(`chatMsgHtml(${JSON.stringify({ id: 5, tipo: 'TEXT', texto: 'a', minha: true, criada_em: new Date().toISOString() })})`));
   assert.equal(d.ev('ChatBackend.digitando(1, true)'), undefined);
+});
+
+
+/* ================= mensagens compartilhadas (só existem na versão civvo_projeto) ================= */
+const temCompartilhado = (t) => t.ev(`typeof chatCorpoCompartilhado`) == 'function';
+const COMP = (extra) => M({ tipo: 'TEXT', tipoCompartilhado: 'post_share', sharedPostId: 7, texto: '', ...extra });
+
+test('compartilhado: o post continua aparecendo e ganha as ações novas', async (ctx) => {
+  const t = criar(); if (!temCompartilhado(t)) return ctx.skip('só na civvo_projeto');
+  await comConversa(t, [COMP({ reacoes: [{ userId: 2, emoji: '❤️' }] })]);
+  const h = t.ev(`chatMsgHtml(CHAT_MSGS['2'][0])`);
+  assert.match(h, /bub-share/); assert.match(h, /bub-more/); assert.match(h, /bub-re/);
+});
+test('compartilhado: não edita, e encaminhar manda o POST (não um texto vazio)', async (ctx) => {
+  const t = criar(); if (!temCompartilhado(t)) return ctx.skip('só na civvo_projeto');
+  await comConversa(t, [COMP({ id: 10 })]); const c = comMenu(t);
+  t.ev(`chatMenuAbrir('10')`);
+  const it = itens(c.el.innerHTML); assert.ok(!it.includes('editar'), 'post compartilhado não é editável'); assert.ok(it.includes('encaminhar'));
+  t.ev(`chatEncaminhar('10')`);
+  t.respostasAck.send_message = (d) => ({ message: { id: 70, conversationId: 5, senderId: 1, content: '', mediaType: d.mediaType, sharedPostId: d.sharedPostId, forwarded: d.forwarded, createdAt: new Date().toISOString() } });
+  await t.ev(`chatEncaminharPara('2')`);
+  const d = t.logs.emitidos.find((e) => e.ev === 'send_message').dados;
+  assert.equal(d.mediaType, 'post_share'); assert.equal(d.sharedPostId, 7); assert.equal(d.forwarded, true);
+});
+test('compartilhado: Momento e perfil — momento não encaminha; citação mostra o rótulo certo', async (ctx) => {
+  const t = criar(); if (!temCompartilhado(t)) return ctx.skip('só na civvo_projeto');
+  await comConversa(t, [COMP({ id: 10, tipoCompartilhado: 'moment_share', sharedPostId: null, momentId: 3 })]); const c = comMenu(t);
+  t.ev(`chatMenuAbrir('10')`); assert.ok(!itens(c.el.innerHTML).includes('encaminhar'));
+  assert.equal(t.ev(`chatRotuloMsg({ tipo: 'MOMENT_SHARE' })`), 'Momento');
+  assert.equal(t.ev(`chatRotuloMsg(${JSON.stringify(COMP({ tipoCompartilhado: 'post_share' }))})`), 'Publicação');
 });

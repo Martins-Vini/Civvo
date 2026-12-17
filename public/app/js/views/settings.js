@@ -255,14 +255,25 @@ const payRow = (k, id, txt, remover = true) => `
 `;
 
 V.config = () => {
-  /* Pix do doador foi removido (item 8): para doar via Pix, basta copiar a chave da ONG e
-     pagar pelo próprio app do banco — não faz sentido o doador cadastrar uma chave na Civvo. */
+  const pixDoador = pixDoDoador();
+  const pixList = pixDoador.length ? '' : 'Nenhuma chave cadastrada. É a chave de onde você envia as doações.';
+  /* modo real: a chave fica no perfil e só dá para trocar, não listar várias nem remover daqui */
+  const pixRows = pixDoador.map((x) => payRow('pix', x.id, `${x.tipo}: ${esc(x.chave)}`, DEMO)).join('');
+
   const cardList = (USER.cartoes || []).length ? '' : 'Os dados ficam com o gateway de pagamento, em conformidade com a LGPD.';
   const cardRows = (USER.cartoes || []).map((x) => payRow('cartoes', x.id, `${x.bandeira} final ${x.final} · ${x.validade}`)).join('');
 
   const doadorHtml = ROLE == 'doador' ? `
     <div class="card set">
       <h4>Meios de pagamento</h4>
+      <div class="srow">
+        <div>
+          <b>Pix (remetente)</b>
+          <small>${pixList}</small>
+          ${pixRows}
+        </div>
+        <button class="btn light sm" onclick="addPix()">${!DEMO && pixDoador.length ? 'Alterar' : 'Adicionar'}</button>
+      </div>
       <div class="srow">
         <div>
           <b>Cartão de crédito</b>
@@ -315,6 +326,7 @@ V.config = () => {
   const content = `
     <div class="top"><h1>Configurações</h1></div>
     ${cardTema()}
+    ${cardAcessibilidade()}
     ${doadorHtml}
     ${ongHtml}
     <div class="card set">

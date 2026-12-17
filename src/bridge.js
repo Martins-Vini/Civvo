@@ -166,3 +166,8 @@ window.LUCIDE_SVG = (nome) => {
 
 addEventListener('hashchange', roteia);
 roteia();
+
+/* PWA: só em produção (no dev o Vite precisa do HMR sem cache no caminho) */
+if ('serviceWorker' in navigator && import.meta.env?.PROD) {
+  addEventListener('load', () => navigator.serviceWorker.register(`${BASE}sw.js`).catch(() => {}));
+}

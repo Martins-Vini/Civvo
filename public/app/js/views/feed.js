@@ -80,7 +80,7 @@ V.feed = () => {
 const PAG = 8;
 let FEED_N = PAG;
 
-const feedPosts = () => POSTS.slice(0, FEED_N).map(postH).join('');
+const feedPosts = () => POSTS.slice(0, FEED_N).map(postItem).join('');
 
 const feedFim = () => {
   if (POSTS.length > FEED_N) {
@@ -118,7 +118,7 @@ function observarMais() {
 
       const de = FEED_N;
       FEED_N += PAG;
-      m.insertAdjacentHTML('beforebegin', POSTS.slice(de, FEED_N).map(postH).join(''));
+      m.insertAdjacentHTML('beforebegin', POSTS.slice(de, FEED_N).map(postItem).join(''));
 
       if (POSTS.length > FEED_N) {
         observarMais();
@@ -177,7 +177,6 @@ const LC_SVG = {
   zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
   'share-2': '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
   'clipboard-list': '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>',
-  handshake: '<path d="m11 17 2 2a1 1 0 1 0 3-3"/><path d="m21 3 1 11h-2"/><path d="M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3"/><path d="m7 18 1.5-1.5"/><path d="M3 4h8"/><path d="M12 4h2l6 6"/>',
 };
 
 const lc = (nome, tam = 20) => {
@@ -426,16 +425,17 @@ function mvDesenhar() {
             ${av(o.name, o.h, 34, o.logo)}
             <span style="min-width:0"><b>${esc(o.name)}</b><small>${esc(quando)}</small></span>
           </button>
+          <button class="mv-btn" aria-label="Compartilhar momento" title="Compartilhar" onclick="mvCompartilhar()">${lc('share-2', 20)}</button>
           <button class="mv-btn" id="mvPlay" aria-label="Pausar" title="Pausar" onclick="mvPausar(!MV.pausado)">${lc('pause', 20)}</button>
           ${grp.own ? `<button class="mv-btn" aria-label="Mais opções" title="Mais opções" onclick="mvMenu()">${lc('ellipsis', 22)}</button>` : ''}
         </div>
       </div>
       <div class="mv-bot">
         ${m.caption ? `<p class="mv-cap">${esc(m.caption)}</p>` : ''}
-        ${grp.own ? '' : `<div class="mv-reply">
-            <input disabled aria-label="Responder ao momento" placeholder="Responder…" title="As respostas pelo chat chegam em breve">
-            <button class="mv-btn" disabled aria-label="Enviar resposta" title="Em breve">${lc('send', 22)}</button>
-          </div>`}
+        ${grp.own || ROLE == 'admin' ? '' : `<div class="mv-reply">
+            <input id="mvReplyIn" aria-label="Responder ao momento" placeholder="Responder…" maxlength="500" autocomplete="off"
+                   onfocus="mvPausar(true)" onblur="mvPausar(false)"
+                   onkeydown="if(event.key==='Enter'){event.preventDefault();mvResponder()}">          </div>`}
       </div>
     </div>
     <button class="mv-btn mv-nav" aria-label="Próximo" title="Próximo" onclick="mvProx()">${lc('chevron-right', 26)}</button>
@@ -547,8 +547,44 @@ function mvLigarToque() {
   });
 }
 
+/* envia a resposta do momento para o chat da ONG que o publicou (o back cria a conversa se não existir) */
+async function mvResponder() {
+  const input = document.getElementById('mvReplyIn');
+  if (!input || !MV) return;
+  const texto = input.value.trim();
+  if (!texto) return;
+
+  const grp = MV.grupos[MV.g];
+  const m = grp.imgs[MV.i];
+
+  if (DEMO) {
+    toast('Resposta enviada.');
+    input.value = '';
+    return;
+  }
+  if (m.id == null) return toast('Não foi possível identificar este Momento.');
+
+  input.disabled = true;
+  try {
+    const userId = await usuarioDaOng(grp.o);
+    if (!userId) throw new Error('Não foi possível identificar a ONG.');
+    await ChatBackend.enviar(String(userId), { tipo: 'MOMENT_REPLY', texto, momentId: m.id });
+    toast('Resposta enviada para a ONG.');
+    input.value = '';
+  } catch (e) {
+    toast(e.message || 'Não foi possível enviar a resposta.');
+  } finally {
+    input.disabled = false;
+  }
+}
+
 function mvTecla(e) {
   if (!MV) return;
+  /* digitando a resposta: as teclas não podem passar/pausar o momento */
+  if (e.target && e.target.tagName === 'INPUT') {
+    if (e.key === 'Escape') e.target.blur();
+    return;
+  }
   if (e.key === 'Escape') mvFechar();
   else if (e.key === 'ArrowRight') mvProx();
   else if (e.key === 'ArrowLeft') mvAnt();
@@ -590,6 +626,88 @@ function mvAviso(txt) {
   d.textContent = txt;
   card.appendChild(d);
   setTimeout(() => d.remove(), 2600);
+}
+
+/* ---- compartilhar o momento: no chat da Civvo ou fora (WhatsApp, Instagram…) ---- */
+function mvCompartilhar() {
+  if (!MV) return;
+  if (ROLE == 'admin') return mvCompartilharFora(); /* o admin não tem chat */
+
+  const card = document.querySelector('#mv .mv-card');
+  if (!card) return;
+  card.querySelector('.mv-menu')?.remove();
+  card.querySelector('.mv-confirm')?.remove();
+  mvPausar(true);
+  MV.confirmando = true;
+
+  const d = document.createElement('div');
+  d.className = 'mv-confirm';
+  d.innerHTML = `
+    <div role="dialog" aria-label="Compartilhar momento">
+      <p><b>Compartilhar momento</b></p>
+      <div class="acoes" style="flex-direction:column">
+        <button onclick="mvCompartilharChat()">Enviar no chat da Civvo</button>
+        <button onclick="mvCompartilharFora()">Compartilhar fora (WhatsApp, Instagram…)</button>
+        <button onclick="mvCancelarExclusao()">Cancelar</button>
+      </div>
+    </div>`;
+  card.appendChild(d);
+  d.querySelector('button')?.focus();
+}
+
+/* fecha o visualizador e abre o seletor de conversas (o modal do chat ficaria por baixo do visualizador) */
+function mvCompartilharChat() {
+  if (!MV) return;
+  const m = MV.grupos[MV.g].imgs[MV.i];
+  if (!DEMO && m.id == null) {
+    mvCancelarExclusao();
+    return mvAviso('Não foi possível identificar este momento.');
+  }
+  const payload = { tipo: 'MOMENT_SHARE', momentId: m.id, midiaUrl: m.src };
+  mvFechar(true);
+  abrirCompartilharNaCivvo(payload);
+}
+
+/* Momento expira e não tem página própria: fora da Civvo vai a imagem (quando o aparelho aceita) e o link do perfil da ONG */
+async function mvCompartilharFora() {
+  if (!MV) return;
+  const grp = MV.grupos[MV.g];
+  const m = grp.imgs[MV.i];
+  const o = ong(grp.o) || { name: 'ONG' };
+  const url = location.href.split('#')[0] + '#/ong/' + grp.o;
+  const texto = m.caption ? `${o.name}: ${m.caption}`.slice(0, 120) : `Momento de ${o.name} na Civvo`;
+
+  document.querySelector('#mv .mv-confirm')?.remove();
+  MV.confirmando = false;
+  mvPausar(true);
+
+  try {
+    if (navigator.share) {
+      let arquivos = [];
+      try {
+        const blob = await (await fetch(m.src)).blob();
+        const f = new File([blob], 'momento.jpg', { type: blob.type || 'image/jpeg' });
+        if (navigator.canShare && navigator.canShare({ files: [f] })) arquivos = [f];
+      } catch (e) {
+        /* sem a imagem: compartilha só o link */
+      }
+      await navigator.share(arquivos.length ? { files: arquivos, text: `${texto}\n${url}` } : { title: o.name, text: texto, url });
+    } else {
+      await navigator.clipboard.writeText(url);
+      mvAviso('Link copiado.');
+    }
+  } catch (e) {
+    if (e.name != 'AbortError') {
+      try {
+        await navigator.clipboard.writeText(url);
+        mvAviso('Link copiado.');
+      } catch (e2) {
+        mvAviso('Não foi possível compartilhar.');
+      }
+    }
+  } finally {
+    if (MV) mvPausar(false);
+  }
 }
 
 /* ---- menu e exclusão (só a ONG dona) ---- */

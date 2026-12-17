@@ -13,7 +13,11 @@
 @import url("components/carousel.css");
 @import url("components/post-viewer.css");
 @import url("components/image-editor.css");
+@import url("components/lightbox.css");
+@import url("components/command-palette.css");
+@import url("components/tour.css");
 @import url("components/states.css");
+@import url("components/motion.css");
 @import url("components/stories.css");
 @import url("components/story-viewer.css");
 @import url("components/suggestions.css");

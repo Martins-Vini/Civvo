@@ -36,3 +36,16 @@
 .upr { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; font-size: 13px; }
 .upr .pc { font-variant-numeric: tabular-nums; }
 .mais .spin { margin-right: 6px; }
+
+/* Estado vazio ilustrado */
+.emp.vazio { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 36px 20px; }
+.emp.vazio p { margin: 0; max-width: 380px; background: none; padding: 0; }
+.emp.vazio .vz-svg { margin-bottom: 6px; animation: flutua 4s ease-in-out infinite; }
+.emp.vazio .vz-t { color: var(--ink); font-size: 16px; }
+@keyframes flutua { 50% { transform: translateY(-5px); } }
+
+/* Esqueleto com brilho que passa (no lugar do pulso) */
+.sk { position: relative; overflow: hidden; animation: none; }
+.sk::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, .45) 50%, transparent 80%); animation: shim 1.4s infinite; }
+.t-escuro .sk::after { background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, .07) 50%, transparent 80%); }
+@keyframes shim { to { transform: translateX(100%); } }

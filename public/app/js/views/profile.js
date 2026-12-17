@@ -57,8 +57,10 @@ function filtraLista(v) {
   });
 }
 
-/* tipo: 'seguidores' | 'seguindo'; ongId null = a lista da minha conta (doador) */
-async function abrirLista(tipo, ongId) {
+/* tipo: 'seguidores' | 'seguindo'.
+   ongId = lista de uma ONG; ongId null + userId = lista de um usuário (USERS.id, ex.: doador);
+   os dois null = "seguindo" da minha conta */
+async function abrirLista(tipo, ongId, userId) {
   if (DEMO) return emBreve('As listas de seguidores estarão disponíveis em breve.');
 
   const titulo = tipo == 'seguidores' ? 'Seguidores' : 'Seguindo';
@@ -70,7 +72,13 @@ async function abrirLista(tipo, ongId) {
   );
 
   try {
-    const lista = await (ongId == null ? API.minhaListaSeguindo() : API.listaOng(ongId, tipo));
+    const lista = await (ongId != null
+      ? API.listaOng(ongId, tipo)
+      : userId != null
+        ? API.listaUsuario(userId, tipo)
+        : tipo == 'seguidores'
+          ? API.listaUsuario(window.__civvoSessao?.usuario?.id, 'seguidores')
+          : API.minhaListaSeguindo());
     const el = $('#flb');
     if (!el) return; /* o modal foi fechado */
     el.removeAttribute('role');
@@ -188,8 +196,6 @@ const tags = (s) =>
    PERFIL REAL: dados completos da ONG, ampliar foto e pendências
    ===================================================================== */
 const ONG_PERFIL = {}; /* id da ONG -> { dados, ts } (dados vindos do banco) */
-const DOADOR_PERFIL = {}; /* USERS.id do doador -> { dados, ts } (perfil público) */
-const DOADOR_PERFIL_BUSY = new Set();
 const PERFIL_BUSY = new Set();
 
 /* resposta do back (ONG) -> campos que o app usa nos objetos de ONG */
@@ -211,8 +217,9 @@ function dadosOng(p) {
     transp: p.nivel_transparencia || '',
     social: p.redes || {},
     userId: p.user_id ?? null /* USERS.id da ONG: é o id usado no chat */,
-    ver: !!p.is_verified,
+    admin: !!p.is_admin /* perfil de administrador: selo laranja */,
   };
+  if (p.is_verified !== undefined) d.ver = !!p.is_verified; /* calculado pelo back (13 pendências) */
   if (p.chave_pix !== undefined) d.pix = p.chave_pix || '';
   if (p.endereco !== undefined) d.end = { cep: e.cep || '', estado: e.estado || '', rua: e.rua || '', bairro: e.bairro || '', cidade: e.cidade || '' };
   return d;
@@ -224,7 +231,10 @@ function carregarPerfilOng(id) {
 
   API.perfilOngPublico(id)
     .then((r) => {
-      ONG_PERFIL[id] = { dados: dadosOng(r), ts: Date.now() };
+      /* o selo (dados.ver) vem de r.is_verified, calculado pelo back; o perfil público não traz
+         endereco/telefone, então recalcular aqui pelas pendências nunca dava "completo" */
+      const dados = dadosOng(r);
+      ONG_PERFIL[id] = { dados, ts: Date.now() };
     })
     .catch((e) => {
       console.error('Falha ao carregar o perfil da ONG:', e);
@@ -233,12 +243,15 @@ function carregarPerfilOng(id) {
     })
     .finally(() => {
       PERFIL_BUSY.delete(id);
-      if (/^#\/(ong|perfil)/.test(location.hash)) go();
+      if (/^#\/(ong|perfil|doar)/.test(location.hash)) go();
     });
 }
 
 /* ---- pendências do perfil da ONG ---- */
 const PEND_TOTAL = 13;
+/* campos de ONG que o administrador não tem: não geram pendência para ele */
+const PEND_ADMIN_FORA = ['epBio', 'epCausas', 'epCnae', 'epPix', 'epMis', 'epObj', 'epGes', 'epGov'];
+const pendTotalDe = (p) => (p && p.is_admin ? PEND_TOTAL - PEND_ADMIN_FORA.length : PEND_TOTAL);
 
 function pendenciasOng(p = typeof PERFIL_ME !== 'undefined' ? PERFIL_ME : null) {
   if (!p || p.tipo !== 'ONG') return [];
@@ -261,18 +274,22 @@ function pendenciasOng(p = typeof PERFIL_ME !== 'undefined' ? PERFIL_ME : null) 
     ['epS_instagram', 'link', 'Redes sociais', !temRede],
   ]
     .filter((i) => i[3])
+    .filter((i) => !(p.is_admin && PEND_ADMIN_FORA.includes(i[0])))
     .map(([campo, icone, rotulo]) => ({ campo, icone, rotulo }));
 }
 
 function pendCard(acao = 'irEditar') {
   if (typeof PERFIL_ME === 'undefined' || !PERFIL_ME) return '';
   const lista = pendenciasOng();
+  const adm = !!PERFIL_ME.is_admin;
+  const total = pendTotalDe(PERFIL_ME);
 
-  /* perfil 100% completo: some o aviso de pendência — o selo verificado ao lado do nome já avisa isso */
-  if (!lista.length) return '';
+  if (!lista.length) {
+    return `<div class="pend ok" role="status">${lc('circle-check', 22)}<div><b>Perfil completo!</b><small>${adm ? 'Seu perfil está com todas as informações preenchidas.' : 'Sua ONG está com todas as informações preenchidas.'}</small></div></div>`;
+  }
 
-  const feitos = PEND_TOTAL - lista.length;
-  const pct = Math.round((feitos / PEND_TOTAL) * 100);
+  const feitos = total - lista.length;
+  const pct = Math.round((feitos / total) * 100);
 
   return `
     <div class="pend" role="alert">
@@ -280,7 +297,7 @@ function pendCard(acao = 'irEditar') {
         ${lc('triangle-alert', 24)}
         <div>
           <b>Perfil incompleto: ${lista.length} ${lista.length > 1 ? 'pendências' : 'pendência'}</b>
-          <small>Perfis completos passam mais confiança para quem quer doar.</small>
+          <small>${adm ? 'Complete as informações do seu perfil.' : 'Perfis completos passam mais confiança para quem quer doar.'}</small>
         </div>
         <span class="pend-pct">${pct}%</span>
       </div>
@@ -367,6 +384,9 @@ function abrirFotoEl(el) {
   document.head.appendChild(st);
 })();
 
+/* selo azul do quadro "transparência" do perfil (ONG com as 13 pendências preenchidas) */
+const VER_TRANSP = `<span role="button" tabindex="0" aria-label="ONG 100% transparente" title="Esta ONG é 100% transparente: preencheu todas as informações do perfil." style="display:inline-flex;vertical-align:-4px;cursor:pointer" onclick="toast('Esta ONG é 100% transparente: preencheu todas as informações do perfil.')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"><svg width="26" height="26" viewBox="0 0 24 24" fill="#1d9bf0" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></svg></span>`;
+
 const kv = (k, v) =>
   `<div class="kv"><small>${k}</small><b>${v ? esc(v) : 'Não informado'}</b></div>`;
 
@@ -379,7 +399,7 @@ function profile(name, h, bio, meta, sections, owner, social, cover, avatar, mom
     : corOk
     ? `style="background:${corOk}"`
     : 'style="background:linear-gradient(135deg,#2d4f61,#39677e)"'; /* capa padrão: azul do Civvo */
-  const verifiedBadge = (ONGS.find((x) => x.name == name) || {}).ver ? VER : '';
+  const verifiedBadge = selo(ONGS.find((x) => x.name == name));
   
   const metaHtml = meta
     .map((m) =>
@@ -419,13 +439,30 @@ function profile(name, h, bio, meta, sections, owner, social, cover, avatar, mom
   `;
 }
 
+const itemDoacao = (d, fecharAoClicar) => `
+  <a class="lnk" href="#/recibo/${d.id}" style="color:inherit" ${fecharAoClicar ? 'onclick="closeModal()"' : ''}>
+    <span>${esc(d.ong || d.ong_nome || '')} · ${money(d.valor)}</span>
+    <span class="tag ${d.status == 'PENDENTE' ? 'warn' : (d.status == 'REJEITADO' || d.status == 'EXPIRADO') ? 'bad' : ''}">${d.status}</span>
+  </a>
+`;
+
+function abrirHistoricoDoacoes() {
+  const todas = DONATIONS.slice().sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
+  const linhas = todas.map((d) => itemDoacao(d, true)).join('') || '<p class="emp">Você ainda não fez nenhuma doação.</p>';
+  openModal(`<h3>Histórico de doações</h3>${linhas}`, 'Histórico de doações');
+}
+
 V.perfil = () => {
+  /* o admin tem perfil público próprio (ONGS_PROFILES com is_admin), igual ao da ONG */
+  if (ROLE == 'admin') {
+    return ME_ONG
+      ? V.ong(ME_ONG)
+      : shell('<div class="card emp" role="status">Carregando seu perfil…</div>', 'perfil', { rightCol: 0 });
+  }
   if (ROLE == 'ong') return V.ong(meOng().id);
 
   /* garante os dados salvos no banco (caso a carga junto com o feed tenha falhado) */
   if (!DEMO && !PERFIL_ME && !PERFIL_CARR && !PERFIL_ERRO) carregarMeuPerfil();
-  /* histórico de doações vindo do back */
-  if (!DEMO && !MINHAS_OK && !MINHAS_ERRO) carregarMinhasDoacoes();
 
   const ap = DONATIONS.filter((d) => d.status == 'APROVADO').length;
 
@@ -443,23 +480,20 @@ V.perfil = () => {
     `)
     .join('') || '<p class="emp">Você ainda não apoia nenhuma ONG.</p>';
 
-  const doacoesLista = DONATIONS.map((d) => `
-    <a class="lnk" href="#/recibo/${d.id}" style="color:inherit">
-      <span>${esc(d.ong)} · ${money(d.valor)}</span>
-      ${statusDoacaoHtml(d.status)}
-    </a>
-  `).join('') || '<p class="emp">Você ainda não fez nenhuma doação.</p>';
+  /* DEMO: campos locais (d.ong, d.data). Modo real: campos vindos do back (d.ong_nome, d.created_at).
+     Em ambos os casos o id cresce com o tempo (Date.now() no demo, auto-incremento no banco),
+     então dá pra ordenar do mais recente pro mais antigo só por ele, sem precisar converter datas. */
+  const LIMITE_HISTORICO = 5;
+  const doacoesOrdenadas = DONATIONS.slice().sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
 
-  /* modo real: o histórico vem do back (estados: carregando, erro, lista) */
-  const doacoesContent = DEMO
-    ? doacoesLista
-    : MINHAS_ERRO
-      ? '<p class="emp">Não foi possível carregar o histórico. <a href="javascript:void(0)" onclick="tentarHistoricoDeNovo()">Tentar de novo</a></p>'
-      : !MINHAS_OK
-        ? '<p class="emp" role="status">Carregando…</p>'
-        : doacoesLista;
+  const doacoesContent = doacoesOrdenadas.length
+    ? doacoesOrdenadas.slice(0, LIMITE_HISTORICO).map((d) => itemDoacao(d, false)).join('') +
+      (doacoesOrdenadas.length > LIMITE_HISTORICO
+        ? `<button type="button" class="btn light sm" style="margin-top:10px" onclick="abrirHistoricoDoacoes()">Ver mais (${doacoesOrdenadas.length - LIMITE_HISTORICO})</button>`
+        : '')
+    : '<p class="emp">Você ainda não fez nenhuma doação.</p>';
 
-  /* modo real: o back não guarda causas de interesse; o histórico de doações vem de /donations/minhas */
+  /* visível só para o próprio doador nesta página (#/perfil é sempre a própria conta, nunca a de outra pessoa) */
   const sections = DEMO
     ? [
         ['Causas de interesse', causasContent, 0],
@@ -473,10 +507,15 @@ V.perfil = () => {
 
   sections.push(['', blocoExcluirConta(), 0]);
 
+  const meuId = window.__civvoSessao?.usuario?.id;
+  const minhasCont = meuId ? DOADOR_CONT[meuId] : null;
+  if (!DEMO) carregarContagensMinhaConta();
+
   const meta = [
     [ap, 'doações aprovadas'],
     [USER.apoios.length, 'ONGs apoiadas'],
-    [FOLLOW.size, 'seguindo', "abrirLista('seguindo', null)"],
+    [minhasCont && minhasCont.seguidores != null ? minhasCont.seguidores : '—', 'seguidores', "abrirLista('seguidores', null)"],
+    [minhasCont && minhasCont.seguindo != null ? minhasCont.seguindo : FOLLOW.size + FOLLOW_DOADORES.size, 'seguindo', "abrirLista('seguindo', null)"],
   ];
 
   const owner = `<div class="acts"><a class="btn ghost sm" href="#/editar-perfil">${lc('pencil', 16)} Editar perfil</a></div>`;
@@ -500,78 +539,16 @@ V.perfil = () => {
   );
 };
 
-/* ---- Perfil público do doador (item 1: doadores também têm perfil visível) ---- */
-function carregarPerfilDoador(userId) {
-  if (DEMO || DOADOR_PERFIL_BUSY.has(userId)) return;
-  DOADOR_PERFIL_BUSY.add(userId);
-
-  API.perfilDoadorPublico(userId)
-    .then((r) => {
-      DOADOR_PERFIL[userId] = { dados: r, ts: Date.now() };
-    })
-    .catch((e) => {
-      console.error('Falha ao carregar perfil do doador:', e);
-      DOADOR_PERFIL[userId] = { dados: (DOADOR_PERFIL[userId] && DOADOR_PERFIL[userId].dados) || null, ts: Date.now(), erro: true };
-    })
-    .finally(() => {
-      DOADOR_PERFIL_BUSY.delete(userId);
-      if (location.hash.startsWith('#/doador/')) go();
-    });
-}
-
-V.doador = (userIdStr) => {
-  const userId = Number(userIdStr);
-
-  if (DEMO) {
-    return shell('<div class="card emp">Perfis de doadores estarão disponíveis em breve.</div>', 'buscar', { rightCol: 0, wide: 1 });
-  }
-
-  if (chatMeuId() && userId === Number(chatMeuId())) {
-    location.hash = '#/perfil';
-    return '<div class="card emp">Redirecionando…</div>';
-  }
-
-  const pf = DOADOR_PERFIL[userId];
-  if (!pf) carregarPerfilDoador(userId);
-
-  if (!pf) {
-    return shell('<div class="card emp" role="status">Carregando perfil…</div>', 'buscar', { rightCol: 0, wide: 1 });
-  }
-
-  if (pf.erro || !pf.dados) {
-    return shell('<div class="card emp">Doador não encontrado.</div>', 'buscar', { rightCol: 0, wide: 1 });
-  }
-
-  const d = pf.dados;
-  const nome = `${d.nome || ''} ${d.sobrenome || ''}`.trim() || 'Doador(a)';
-  const causasHtml = tags((d.causas || []).join(',')) || '<p class="emp">Nenhuma causa informada.</p>';
-
-  const sections = [['Causas de interesse', causasHtml, 0]];
-
-  const meta = [[d.cidade || d.estado ? [d.cidade, d.estado].filter(Boolean).join(' · ') : '—', 'localização']];
-
-  const acts = `<div class="acts">
-    <button class="btn sm" onclick="chatAbrirComUsuario(${userId}, '${esc(nome)}', 'DOADOR', '${esc(d.avatar_url || '')}')">Mensagem</button>
-    <button class="btn light sm" onclick="shareProfile('DOADOR', ${userId})">${ic('share')} Compartilhar</button>
-  </div>`;
-
-  return shell(
-    profile(nome, (userId * 70) % 360, d.bio || 'Ainda sem bio.', meta, sections, acts, d.redes || {}, d.banner_url || '', d.avatar_url, null, d.banner_cor || ''),
-    'buscar',
-    { rightCol: 0, wide: 1 }
-  );
-};
-
 function ongTab(o, sec, ps) {
   if (sec == 'acoes') {
     const cps = ps.filter((p) => p.camp);
     const dm = DEMANDS.filter((d) => d.ong == o.id || (!d.ong && o.id == ME_ONG));
 
     const campanhasHtml = cps.map((p) => `
-      <a class="lnk" href="#/doar/${p.id}" style="color:inherit">
+      <${ROLE == 'admin' ? 'div' : 'a'} class="lnk" ${ROLE == 'admin' ? '' : `href="#/doar/${p.id}"`} style="color:inherit">
         <span>${esc(p.text.slice(0, 60))}</span>
         <span>${money(p.camp.atual)} / ${money(p.camp.meta)}</span>
-      </a>
+      </${ROLE == 'admin' ? 'div' : 'a'}>
     `).join('') || '<p class="emp">Nenhuma campanha ativa.</p>';
 
     const demandasHtml = dm.map((d) => `
@@ -641,6 +618,111 @@ function ongTab(o, sec, ps) {
   `;
 }
 
+/* ---- Perfil público do doador (clicável a partir do chat ou da lista de principais doadores) ---- */
+const DOADOR_PERFIL = {}; /* userId -> { dados } | { erro: true } */
+
+/* contadores de seguidores/seguindo de um usuário (USERS.id): do doador visitado e da minha conta */
+const DOADOR_CONT = {}; /* userId -> { seguidores, seguindo, euSigo, segueMe, ts } */
+
+function carregarContagensUsuario(userId) {
+  if (DEMO || !userId || DOADOR_CONT[userId]?.carregando) return;
+  DOADOR_CONT[userId] = { ...(DOADOR_CONT[userId] || {}), carregando: true };
+  API.contagensUsuario(userId)
+    .then((r) => {
+      DOADOR_CONT[userId] = { ...r, ts: Date.now() };
+      /* o back também diz se eu já sigo: mantém o botão certo mesmo que o feed ainda não tenha carregado */
+      if (r.euSigo) FOLLOW_DOADORES.add(Number(userId));
+    })
+    .catch(() => {
+      DOADOR_CONT[userId] = { seguidores: 0, seguindo: 0, ts: Date.now() };
+    })
+    .finally(() => {
+      if (location.hash.startsWith('#/doador/' + userId) || location.hash.startsWith('#/perfil')) go();
+    });
+}
+
+/* contadores da minha própria conta (para o #/perfil do doador) */
+function carregarContagensMinhaConta(forcar) {
+  const meuId = window.__civvoSessao?.usuario?.id;
+  if (DEMO || !meuId) return;
+  if (forcar) delete DOADOR_CONT[meuId];
+  if (!DOADOR_CONT[meuId]) carregarContagensUsuario(meuId);
+}
+
+function carregarPerfilDoador(userId) {
+  if (DOADOR_PERFIL[userId]) return; // já carregado ou carregando
+  DOADOR_PERFIL[userId] = {};
+  API.perfilDoadorPublico(userId)
+    .then((r) => {
+      DOADOR_PERFIL[userId] = { dados: r };
+    })
+    .catch(() => {
+      DOADOR_PERFIL[userId] = { erro: true };
+    })
+    .finally(() => {
+      if (location.hash.startsWith('#/doador/' + userId)) go();
+    });
+}
+
+V.doador = (idParam) => {
+  const userId = Number(idParam);
+  const cache = DOADOR_PERFIL[userId];
+
+  if (!cache && !DEMO) carregarPerfilDoador(userId);
+
+  if (DEMO || !cache || (!cache.dados && !cache.erro)) {
+    return shell('<div class="card emp">Carregando perfil…</div>', 'buscar', { rightCol: 0 });
+  }
+  if (cache.erro || !cache.dados) {
+    return shell('<div class="card emp">Perfil não encontrado.</div>', 'buscar', { rightCol: 0 });
+  }
+
+  const d = cache.dados;
+  const nome = [d.nome, d.sobrenome].filter(Boolean).join(' ').trim() || 'Doador(a)';
+  const isFollowing = FOLLOW_DOADORES.has(userId);
+  const souEu = Number(window.__civvoSessao?.usuario?.id) === userId;
+
+  const cont = DOADOR_CONT[userId];
+  if (!DEMO && (!cont || (!cont.carregando && Date.now() - cont.ts > 20000))) carregarContagensUsuario(userId);
+
+  const acts = souEu
+    ? ''
+    : `<div class="acts">
+      <button class="btn light sm" data-fo="${userId}" aria-pressed="${isFollowing}" onclick="seguirDoadorClick(${userId}, this)">${isFollowing ? 'Seguindo' : 'Seguir'}</button>
+      ${ROLE == 'admin' ? '' : `<button class="btn ghost sm" onclick="chatAbrirComDoador(${userId}, '${esc(nome)}', '${esc(imgOk(d.avatar_url) || '')}')">Mensagem</button>`}
+      ${ROLE == 'admin' ? `<button class="btn ghost sm" style="color:var(--bad)" onclick="abrirModerarUsuario(${userId}, '${nomeSeguro(nome)}')">${lc('shield', 16)} Moderar</button>` : ''}
+    </div>`;
+
+  const metaDoador = [
+    [cont && cont.seguidores != null ? cont.seguidores : '—', 'seguidores', `abrirLista('seguidores', null, ${userId})`],
+    [cont && cont.seguindo != null ? cont.seguindo : '—', 'seguindo', `abrirLista('seguindo', null, ${userId})`],
+  ];
+
+  const causasHtml = (d.causas || []).length
+    ? `<div class="chips dk">${d.causas.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>`
+    : '<p class="emp">Sem causas de interesse cadastradas.</p>';
+
+  const sections = [['Causas de interesse', causasHtml, 0]];
+
+  return shell(
+    profile(
+      nome,
+      (userId * 70) % 360,
+      [d.cidade, d.estado].filter(Boolean).join(' · ') || d.bio || 'Sem descrição',
+      metaDoador,
+      sections,
+      acts,
+      d.redes || {},
+      d.banner_url || '',
+      d.avatar_url || '',
+      null,
+      d.banner_cor || ''
+    ),
+    'buscar',
+    { rightCol: 0 }
+  );
+};
+
 V.ong = (id, sec = 'publicacoes') => {
   const o = ong(id);
   if (!o) {
@@ -657,7 +739,7 @@ V.ong = (id, sec = 'publicacoes') => {
 
   const ps = POSTS.filter((p) => p.ong == o.id);
   const cps = ps.filter((p) => p.camp);
-  const op = cps.find((p) => !campanhaFechada(p.camp));
+  const op = cps.find((p) => p.camp.status != 'ENCERRADA');
   const f = FOLLOW.has(o.id);
   const v = isVol(o.id);
   const me = o.id == ME_ONG;
@@ -665,11 +747,11 @@ V.ong = (id, sec = 'publicacoes') => {
   const acts = me
     ? `<div class="acts"><a class="btn ghost sm" href="#/editar-perfil">${lc('pencil', 16)} Editar perfil</a></div>${!DEMO && ROLE == 'ong' ? pendCard() : ''}`
     : `<div class="acts">
-         <a class="btn sm" href="${op ? '#/doar/' + op.id : '#/doar-ong/' + o.id}">Doar</a>
-         <button class="btn light sm" data-fo="${o.id}" ${EB()} aria-pressed="${f}" onclick="toggleSet(FOLLOW, ${o.id})">${f ? 'Seguindo' : 'Seguir'}</button>
-         <button class="btn ghost sm" ${EB()} data-on="Candidatura enviada" data-off="Quero ser voluntário" aria-pressed="${v}" onclick="volunteer(${o.id}, null, this)">${v ? 'Candidatura enviada' : 'Quero ser voluntário'}</button>
-         <button class="btn ghost sm" onclick="chatAbrirComOng(${o.id})">Mensagem</button>
-         <button class="btn ghost sm" onclick="shareProfile('ONG', ${o.id})">${ic('share')}</button>
+         ${ROLE == 'admin' ? '' : `<a class="btn sm" href="${op ? '#/doar/' + op.id : '#'}" ${op ? '' : 'aria-disabled="true"'}>Doar</a>`}
+         <button class="btn light sm" data-fo="${o.id}" aria-pressed="${f}" onclick="toggleSet(FOLLOW, ${o.id})">${f ? 'Seguindo' : 'Seguir'}</button>
+         ${ROLE == 'admin' || ehAdminOng(o) ? '' : `<button class="btn ghost sm" ${EB()} data-on="Candidatura enviada" data-off="Quero ser voluntário" aria-pressed="${v}" onclick="volunteer(${o.id}, null, this)">${v ? 'Candidatura enviada' : 'Quero ser voluntário'}</button>`}
+         ${ROLE == 'admin' ? '' : `<button class="btn ghost sm" onclick="chatAbrirComOng(${o.id})">Mensagem</button>`}
+         ${ROLE == 'admin' && o.userId && !ehAdminOng(o) ? `<button class="btn ghost sm" style="color:var(--bad)" onclick="abrirModerarUsuario(${o.userId}, '${nomeSeguro(o.name)}')">${lc('shield', 16)} Moderar</button>` : ''}
        </div>`;
 
   const tabs = `<nav class="tabs" aria-label="Seções do perfil">${SECS.map(([k, n]) => `<a href="#/ong/${o.id}/${k}" class="${sec == k ? 'on' : ''}">${n}</a>`).join('')}</nav>`;
@@ -685,7 +767,10 @@ V.ong = (id, sec = 'publicacoes') => {
     [nSeguidores, 'seguidores', `abrirLista('seguidores', ${o.id})`],
     [nSeguindo, 'seguindo', `abrirLista('seguindo', ${o.id})`],
     [camps.length, 'campanhas', `abrirCampanhas(${o.id})`],
-    [o.transp || '—', 'transparência'],
+    [
+      ehAdminOng(o) ? VER_ADMIN_SOLO : o.ver ? VER_TRANSP : o.transp || '—',
+      ehAdminOng(o) ? 'operador Civvo' : o.ver ? '100% transparente' : 'transparência',
+    ],
   ];
 
   const sections = [

@@ -109,3 +109,10 @@
   .ph > div:not(.av) { flex: 1 1 130px; }
   .ph .lk { margin-left: auto; }
 }
+
+/* celular estreito: o selo do tipo vira só ícone, para o nome da ONG e a hora não quebrarem em várias linhas */
+@media (max-width: 480px) {
+  .card.post.v2 .ph-side .tag .tag-t { display: none; }
+  .card.post.v2 .ph-side .tag { padding: 6px 8px; }
+  .card.post.v2 .ph-meta span { white-space: nowrap; }
+}

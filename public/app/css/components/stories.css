@@ -41,3 +41,10 @@
   border: 2px dashed var(--pri);
   opacity: .55;
 }
+
+/* Anel dos momentos novos gira devagar */
+.mring:not(.seen)::before, .pf-story:not(.seen)::before { animation: anel 7s linear infinite; }
+@keyframes anel { to { transform: rotate(360deg); } }
+.st[role="button"] .mring { transition: transform var(--dur-2) var(--ease-spring); }
+.st[role="button"]:hover .mring { transform: scale(1.06); }
+.st[role="button"]:active .mring { transform: scale(.96); }

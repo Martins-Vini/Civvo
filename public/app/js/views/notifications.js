@@ -10,17 +10,6 @@ const AVISO_TXT = {
   VOLUNTARIADO: 'abriu uma vaga de voluntariado',
 };
 
-/* aceita/recusa um pedido de parceria direto no card do aviso */
-async function responderParceriaAviso(reqId, aceitar, btn) {
-  try {
-    await comEspera(btn, aceitar ? 'Aceitando…' : 'Recusando…', () => API.responderParceria(reqId, aceitar));
-    toast(aceitar ? 'Parceria aceita.' : 'Parceria recusada.');
-    recarregarAvisos();
-  } catch (e) {
-    toast(e.name == 'ApiError' && e.message ? e.message : 'Não foi possível responder agora.');
-  }
-}
-
 function carregarAvisos() {
   if (AVISOS_CARREGANDO) return;
   AVISOS_CARREGANDO = true;
@@ -49,67 +38,31 @@ function recarregarAvisos() {
 }
 
 const avisoCard = (n) => {
-  const novo = !n.is_read;
-  const nome = n.actor_nome || n.ong_nome || 'Alguém';
-  const avatar = n.actor_avatar || n.ong_logo;
-  const avHtml = av(nome, ((n.actor_user_id || n.ong_id || 0) * 70) % 360, 44, avatar);
-  const quando = `<small style="display:block;color:var(--mut)">${esc(tempoRelativo(n.created_at))}</small>`;
-  const moldura = `display:flex;gap:12px;align-items:center;padding:14px 16px;margin-bottom:10px;${novo ? 'border-color:var(--mut)' : ''}`;
-
-  /* pedido de parceria entre ONGs: aceitar/recusar direto no aviso (item 2) */
-  if (n.type == 'PARCERIA_SOLICITADA') {
+  /* a ONG removeu você de uma vaga de voluntariado */
+  if (n.type === 'VOLUNTARIO_REMOVIDO') {
+    const vaga = String(n.post_caption || '').replace(/\s+/g, ' ').trim().slice(0, 80);
     return `
-      <div class="card" style="${moldura}">
-        ${avHtml}
+      <a class="card" href="${n.post_id ? '#/post/' + n.post_id : '#/ong/' + n.ong_id}" style="display:flex;gap:12px;align-items:center;padding:14px 16px;margin-bottom:10px;color:inherit;${!n.is_read ? 'border-color:var(--mut)' : ''}">
+        ${av(n.ong_nome, (n.ong_id * 70) % 360, 44, n.ong_logo)}
         <div style="flex:1;min-width:0">
-          <b>${esc(nome)}</b> pediu parceria com sua ONG.
-          ${quando}
-          <div class="acts" style="margin-top:8px;gap:8px">
-            <button class="btn sm" onclick="responderParceriaAviso(${n.id}, true, this)">Aceitar</button>
-            <button class="btn ghost sm" onclick="responderParceriaAviso(${n.id}, false, this)">Recusar</button>
-          </div>
+          <b>${esc(n.ong_nome)}</b> removeu você da vaga de voluntariado${vaga ? ` “${esc(vaga)}”` : ''}.
+          <small style="display:block;color:var(--mut)">${esc(tempoRelativo(n.created_at))}</small>
         </div>
-      </div>`;
-  }
-
-  if (n.type == 'PARCERIA_ACEITA' || n.type == 'PARCERIA_RECUSADA') {
-    const aceita = n.type == 'PARCERIA_ACEITA';
-    return `
-      <a class="card" href="#/ong/${n.ong_id}" style="${moldura};color:inherit">
-        ${avHtml}
-        <div style="flex:1;min-width:0">
-          <b>${esc(nome)}</b> ${aceita ? 'aceitou' : 'recusou'} seu pedido de parceria.
-          ${quando}
-        </div>
-        ${novo ? '<span class="tag" style="margin:0">Novo</span>' : ''}
-      </a>`;
-  }
-
-  /* pedido de conversa: aceitar direto no aviso (item 6) */
-  if (n.type == 'CHAT_REQUEST') {
-    return `
-      <div class="card" style="${moldura}">
-        ${avHtml}
-        <div style="flex:1;min-width:0">
-          <b>${esc(nome)}</b> quer iniciar uma conversa com você.
-          ${quando}
-          <div class="acts" style="margin-top:8px;gap:8px">
-            <button class="btn sm" onclick="chatAceitarPedido('${n.actor_user_id}', this)">Aceitar</button>
-            <a class="btn ghost sm" href="#/chats/${n.actor_user_id}">Ver conversa</a>
-          </div>
-        </div>
-      </div>`;
+        ${!n.is_read ? '<span class="tag" style="margin:0">Novo</span>' : ''}
+      </a>
+    `;
   }
 
   const txt = AVISO_TXT[n.post_type] || 'publicou algo novo';
   const destino = n.post_id ? `#/post/${n.post_id}` : `#/ong/${n.ong_id}`;
+  const novo = !n.is_read;
 
   return `
-    <a class="card" href="${destino}" style="${moldura};color:inherit">
-      ${avHtml}
+    <a class="card" href="${destino}" style="display:flex;gap:12px;align-items:center;padding:14px 16px;margin-bottom:10px;color:inherit;${novo ? 'border-color:var(--mut)' : ''}">
+      ${av(n.ong_nome, (n.ong_id * 70) % 360, 44, n.ong_logo)}
       <div style="flex:1;min-width:0">
-        <b>${esc(nome)}</b> ${txt}.
-        ${quando}
+        <b>${esc(n.ong_nome)}</b> ${txt}.
+        <small style="display:block;color:var(--mut)">${esc(tempoRelativo(n.created_at))}</small>
       </div>
       ${novo ? '<span class="tag" style="margin:0">Novo</span>' : ''}
     </a>
@@ -137,7 +90,7 @@ V.avisos = () => {
   }
 
   if (!AVISOS.length) {
-    return topo('<div class="card emp">Nada por aqui ainda. Siga ONGs para ser avisado quando publicarem algo novo.</div>');
+    return topo(`<div class="card">${emptyState('avisos', 'Siga ONGs para ser avisado quando publicarem algo novo.', 'Nada por aqui ainda')}</div>`);
   }
 
   return topo(AVISOS.map(avisoCard).join(''));

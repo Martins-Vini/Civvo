@@ -78,6 +78,10 @@ function chatPreview(m) {
   if (!m) return 'Nenhuma mensagem ainda';
   if (m.status == 'erro') return 'Mensagem não enviada';
   if (m.apagada) return m.minha ? 'Você apagou esta mensagem' : 'Mensagem apagada';
+  if (m.tipoCompartilhado) {
+    const r = { post_share: 'Publicação compartilhada', profile_share: 'Perfil compartilhado', moment_share: 'Momento compartilhado', moment_reply: 'Resposta a um Momento' }[m.tipoCompartilhado];
+    if (r) return (m.minha ? 'Você: ' : '') + r;
+  }
   const t = { TEXT: m.texto, IMAGE: m.texto || 'Foto', VIDEO: 'Vídeo', AUDIO: `Áudio (${chatDur(m.audio_segundos)})`, FILE: chatNomeArquivo(m) }[m.tipo] || '';
   return (m.minha ? 'Você: ' : '') + t.replace(/\s+/g, ' ').slice(0, 70);
 }
@@ -281,11 +285,47 @@ function chatItensHtml() {
   return `<div class="emp chat-emp">${ic('chat')}<p><b>Nenhuma conversa ainda</b></p><p>${dica}</p></div>`;
 }
 
+/* prévia dentro da bolha quando a mensagem é um post, perfil ou Momento compartilhado */
+function chatCorpoCompartilhado(m) {
+  if (m.tipoCompartilhado == 'post_share') {
+    const p = POSTS.find((x) => x.id == m.sharedPostId);
+    const o = p && ong(p.ong);
+    if (p && o) {
+      return `<a class="bub-share" href="#/post/${p.id}" style="display:flex;align-items:center;gap:8px;color:inherit;text-decoration:none">
+        ${av(o.name, o.h, 36)}
+        <div style="min-width:0"><b>${esc(o.name)}</b><br><small style="opacity:.8">${esc((p.text || '').slice(0, 60))}</small></div>
+      </a>`;
+    }
+    return `<a class="bub-share" href="#/post/${esc(m.sharedPostId)}" style="display:flex;align-items:center;gap:8px;color:inherit;text-decoration:none">${ic('file')}<span>Publicação compartilhada</span></a>`;
+  }
+
+  if (m.tipoCompartilhado == 'profile_share') {
+    const ehOng = m.sharedProfileType == 'ONG';
+    const href = ehOng ? `#/ong/${m.sharedProfileId}` : `#/doador/${m.sharedProfileId}`;
+    const o = ehOng ? ong(m.sharedProfileId) : null;
+    const nome = o ? o.name : ehOng ? 'ONG' : 'Doador(a)';
+    return `<a class="bub-share" href="${href}" style="display:flex;align-items:center;gap:8px;color:inherit;text-decoration:none">
+        ${o ? av(o.name, o.h, 36) : ic('user')}
+        <div><b>${esc(nome)}</b><br><small style="opacity:.8">${ehOng ? 'Perfil de ONG' : 'Perfil de doador(a)'}</small></div>
+      </a>`;
+  }
+
+  /* moment_share e moment_reply: miniatura do Momento */
+  const miniUrl = chatUrl(m.moment?.media_url || m.moment?.mediaUrl || m.midia_url);
+  const miniatura = miniUrl
+    ? `<img class="bub-img" style="max-width:160px" src="${esc(miniUrl)}" alt="Momento" loading="lazy">`
+    : '<div class="bub-img bub-sem" style="max-width:160px">Momento indisponível</div>';
+  const legenda = m.tipoCompartilhado == 'moment_reply' ? 'Respondeu ao Momento' : 'Compartilhou um Momento';
+  return `${miniatura}<small style="display:block;margin-top:4px;opacity:.8">${legenda}</small>${m.texto ? `<p>${chatTextoHtml(m.texto)}</p>` : ''}`;
+}
+
 function chatMsgHtml(m) {
   const u = chatUrl(m.midia_url);
   let corpo = '';
 
-  if (m.tipo == 'IMAGE') {
+  if (m.tipoCompartilhado) {
+    corpo = chatCorpoCompartilhado(m);
+  } else if (m.tipo == 'IMAGE') {
     corpo =
       (u
         ? `<button type="button" class="bub-zoom" onclick="chatZoom('${esc(m.id)}')" aria-label="Ampliar imagem"><img class="bub-img" src="${esc(u)}" alt="Imagem enviada" loading="lazy" onload="chatRolarFim()"></button>`
@@ -304,22 +344,6 @@ function chatMsgHtml(m) {
   } else if (m.tipo == 'FILE') {
     const dentro = `${ic('file')}<span><b>${esc(chatNomeArquivo(m))}</b><small>${esc(chatTamanho(m.tamanho))}</small></span>`;
     corpo = u && !u.startsWith('data:') && !u.startsWith('blob:') ? `<a class="bub-file" href="${esc(u)}" target="_blank" rel="noopener" download>${dentro}</a>` : `<div class="bub-file">${dentro}</div>`;
-  } else if (m.tipo == 'POST_SHARE') {
-    const p = (typeof POSTS != 'undefined' && POSTS.find((x) => x.id == m.sharedPostId)) || null;
-    const o = p ? ong(p.ong) : null;
-    corpo = p && o
-      ? `<a class="bub-share" href="#/post/${esc(p.id)}" onclick="openViewer(${p.id});return false;">
-           <span class="bub-share-ava">${av(o.name, o.h, 36, o.logo)}</span>
-           <span><b>${esc(o.name)}</b><small>${esc((p.text || '').slice(0, 80))}</small></span>
-         </a>${m.texto ? `<p>${chatTextoHtml(m.texto)}</p>` : ''}`
-      : `<div class="bub-share bub-sem">Publicação indisponível</div>`;
-  } else if (m.tipo == 'PROFILE_SHARE') {
-    const link = m.sharedProfileType == 'DOADOR' ? `#/doador/${esc(m.sharedProfileId)}` : `#/ong/${esc(m.sharedProfileId)}`;
-    corpo = `<a class="bub-share" href="${link}">
-               ${ic('user')}<span><b>Perfil compartilhado</b><small>${m.sharedProfileType == 'DOADOR' ? 'Doador(a)' : 'ONG'}</small></span>
-             </a>${m.texto ? `<p>${chatTextoHtml(m.texto)}</p>` : ''}`;
-  } else if (m.tipo == 'MOMENT_REPLY') {
-    corpo = `<div class="bub-momento">${ic('story')}<span>Respondeu ao seu momento</span></div>${m.texto ? `<p>${chatTextoHtml(m.texto)}</p>` : ''}`;
   } else {
     corpo = `<p>${chatTextoHtml(m.texto)}</p>`;
   }
@@ -432,85 +456,6 @@ function chatPrefBtn(tipo, id) {
   return `<button type="button" class="chat-ib ${on ? 'on' : ''}" id="chatPref-${tipo}" aria-pressed="${on}" aria-label="${rot}" onclick="chatAlternarPref('${tipo}', '${esc(id)}')">${ic(tipo == 'fixadas' ? 'pin' : 'mute')}</button>`;
 }
 
-/* ---------- compartilhar post/perfil por uma conversa da Civvo (item 3) ---------- */
-function abrirSeletorChat(tipo, refId, extra = {}) {
-  if (!ChatBackend.disponivel) return emBreve('O envio pelo chat estará disponível em breve.');
-
-  const lista = (CHATS || [])
-    .map(
-      (c) => `
-      <button class="chat-pick" type="button" onclick="enviarCompartilhado('${esc(c.id)}', '${tipo}', ${refId}, ${JSON.stringify(extra)})">
-        ${chatAvatar(c.peer, 36)}<span>${esc(c.peer.nome)}</span>
-      </button>`
-    )
-    .join('');
-
-  openModal(
-    `<h3>Enviar pelo chat</h3>
-     <div class="chat-pick-lista">${lista || '<p style="color:var(--mut)">Você ainda não tem conversas. Abra uma conversa e tente de novo.</p>'}</div>`,
-    'Enviar'
-  );
-}
-
-async function enviarCompartilhado(peerId, tipo, refId, extra = {}) {
-  try {
-    const payload = { tipo: tipo.toUpperCase() };
-    if (tipo == 'post_share') payload.sharedPostId = refId;
-    if (tipo == 'profile_share') {
-      payload.sharedProfileType = extra.profileType || 'ONG';
-      payload.sharedProfileId = refId;
-    }
-    if (tipo == 'moment_reply') {
-      payload.momentId = refId;
-      payload.texto = extra.texto || '';
-    }
-    await ChatBackend.enviar(peerId, payload);
-    closeModal();
-    toast('Enviado.');
-    location.hash = '#/chats/' + peerId;
-  } catch (e) {
-    toast(e.name == 'ApiError' && e.message ? e.message : 'Não foi possível enviar.');
-  }
-}
-
-/* perfil (ONG ou doador) compartilhado pelo chat da Civvo */
-function shareProfile(tipo, profileId) {
-  abrirSeletorChat('profile_share', profileId, { profileType: tipo });
-}
-
-/* banner de pedido de conversa: quem recebeu precisa aceitar antes de a conversa virar "normal" */
-function chatPedidoHtml(conv) {
-  const status = conv.status || 'ACEITA';
-  if (status != 'PENDENTE') return '';
-
-  if (conv.souSolicitante) {
-    return `<div class="chat-pedido" role="status"><p>Solicitação de conversa enviada. Assim que ${esc(conv.peer.nome)} aceitar, vocês podem conversar normalmente.</p></div>`;
-  }
-
-  return `
-    <div class="chat-pedido chat-pedido-receb" role="status">
-      <p><b>${esc(conv.peer.nome)}</b> quer iniciar uma conversa com você.</p>
-      <div class="chat-pedido-ac">
-        <button class="btn sm" type="button" onclick="chatAceitarPedido('${esc(conv.id)}', this)">Aceitar</button>
-      </div>
-    </div>`;
-}
-
-async function chatAceitarPedido(peerId, btn) {
-  try {
-    await comEspera(btn, 'Aceitando…', () => ChatBackend.aceitarConversa(peerId));
-    const conv = chatConv(peerId);
-    if (conv) {
-      conv.status = 'ACEITA';
-      conv.souSolicitante = false;
-    }
-    toast('Conversa aceita.');
-    go();
-  } catch (e) {
-    toast(e.name == 'ApiError' && e.message ? e.message : 'Não foi possível aceitar a conversa.');
-  }
-}
-
 function chatThreadHtml(conv) {
   if (!conv) {
     return ChatBackend.disponivel
@@ -519,11 +464,19 @@ function chatThreadHtml(conv) {
   }
 
   const msgs = CHAT_MSGS[conv.id];
+  const linkPerfil = conv.peer.tipo != 'ONG'
+    ? `#/doador/${esc(conv.peer.id)}`
+    : (ongIdDoUsuario(conv.peer.id) ? `#/ong/${ongIdDoUsuario(conv.peer.id)}` : '');
+  const avatarHtml = linkPerfil
+    ? `<a href="${linkPerfil}" aria-label="Ver perfil de ${esc(conv.peer.nome)}">${chatAvatar(conv.peer, 40)}</a>`
+    : chatAvatar(conv.peer, 40);
+  const nomeHtml = linkPerfil ? `<a href="${linkPerfil}" style="color:inherit;text-decoration:none">${esc(conv.peer.nome)}</a>` : esc(conv.peer.nome);
+
   return `
     <header class="chat-th">
       <a class="chat-ib chat-voltar" href="#/chats" aria-label="Voltar para as conversas">${ic('back')}</a>
-      ${chatAvatar(conv.peer, 40)}
-      <div class="chat-th-t"><h2>${esc(conv.peer.nome)}</h2><small id="chatSub" class="chat-sub ${CHAT_DIG[conv.id] ? 'dig' : ''}">${esc(chatSubTexto(conv))}</small></div>
+      ${avatarHtml}
+      <div class="chat-th-t"><h2>${nomeHtml}</h2><small id="chatSub" class="chat-sub ${CHAT_DIG[conv.id] ? 'dig' : ''}">${esc(chatSubTexto(conv))}</small></div>
       <div class="chat-th-a">
         <button type="button" class="chat-ib" aria-label="Buscar nesta conversa" onclick="chatBcAbrir()">${ic('search')}</button>
         ${chatPrefBtn('fixadas', conv.id)}
@@ -531,7 +484,6 @@ function chatThreadHtml(conv) {
       </div>
     </header>
     ${chatAvisoConexao()}
-    ${chatPedidoHtml(conv)}
     <div id="chatPins">${chatFixadasHtml(conv.id)}</div>
     <div class="chat-bc" id="chatBc" role="search" hidden>
       <input class="in" id="chatBcIn" type="search" placeholder="Buscar nesta conversa" aria-label="Buscar nesta conversa" oninput="chatBuscarConv(this.value)" onkeydown="chatBcTecla(event)">
@@ -1387,44 +1339,98 @@ async function chatNova(peerId) {
 
 /* abre (criando, se for preciso) a conversa com um usuário */
 async function chatAbrirConversa(peer) {
-  let conv;
   try {
-    conv = await ChatBackend.garantirConversa(peer);
+    await ChatBackend.garantirConversa(peer);
   } catch (e) {
     return toast(e.message || 'Não foi possível abrir a conversa.');
   }
 
   if (!chatConv(peer.id)) {
-    CHATS.unshift({
-      id: String(peer.id),
-      peer,
-      ultima: null,
-      naoLidas: 0,
-      status: conv?.status || 'ACEITA',
-      souSolicitante: !!conv?.isNew,
-    });
+    CHATS.unshift({ id: String(peer.id), peer, ultima: null, naoLidas: 0 });
   }
-
-  if (conv?.isNew && conv.status == 'PENDENTE') {
-    toast(`Solicitação de conversa enviada para ${peer.nome}.`);
-  }
-
   location.hash = '#/chats/' + peer.id;
 }
 
-/* botão "Mensagem" com um USERS.id já conhecido (ONG ou doador) */
-async function chatAbrirComUsuario(userId, nome, tipo, avatar) {
-  if (DEMO) {
-    location.hash = '#/chats';
+/* botão "Mensagem" do perfil da ONG (o id recebido é o do perfil da ONG; o chat usa o id do usuário dela) */
+/* Seletor "compartilhar com alguém da Civvo": usado tanto para posts (post.js) quanto para Momentos (story-viewer.js).
+   payload: o mesmo objeto que ChatBackend.enviar() espera (tipo, sharedPostId | sharedProfileType+sharedProfileId | momentId). */
+let COMPARTILHAR_PAYLOAD = null;
+
+async function abrirCompartilharNaCivvo(payload) {
+  COMPARTILHAR_PAYLOAD = payload;
+  openModal('<h3>Compartilhar</h3><p class="emp">Carregando suas conversas…</p>', 'Compartilhar');
+
+  let contatos = [];
+  try {
+    contatos = (await ChatBackend.listarContatos()) || [];
+  } catch {
+    contatos = [];
+  }
+
+  if (!contatos.length) {
+    openModal('<h3>Compartilhar</h3><p class="emp">Você ainda não segue nem é seguido por ninguém pra compartilhar por aqui.</p>', 'Compartilhar');
     return;
   }
-  if (!temRecurso('chat')) return upsell('chat');
-  if (!userId) return toast('Não foi possível iniciar a conversa agora.');
 
-  await chatAbrirConversa({ id: String(userId), nome: nome || 'Usuário Civvo', tipo: tipo || 'DOADOR', avatar: avatar || '' });
+  const linhas = contatos
+    .map(
+      (c) => `
+        <button type="button" class="sg" style="width:100%;border:0;background:none;cursor:pointer;text-align:left" onclick="compartilharComContato('${esc(c.id)}', this)">
+          ${av(c.nome, (Number(c.id) * 70) % 360, 38, imgOk(c.avatar))}
+          <div><b>${esc(c.nome)}</b><small>${c.tipo == 'ONG' ? 'ONG' : 'Doador(a)'}</small></div>
+        </button>`
+    )
+    .join('');
+
+  openModal(`<h3>Compartilhar com…</h3>${linhas}`, 'Compartilhar');
 }
 
-/* botão "Mensagem" do perfil da ONG (o id recebido é o do perfil da ONG; o chat usa o id do usuário dela) */
+async function compartilharComContato(peerId, btn) {
+  if (!COMPARTILHAR_PAYLOAD) return;
+  btn.disabled = true;
+  try {
+    await ChatBackend.enviar(peerId, COMPARTILHAR_PAYLOAD);
+    closeModal();
+    toast('Compartilhado!');
+  } catch (e) {
+    toast(e.message || 'Não foi possível compartilhar.');
+    btn.disabled = false;
+  }
+}
+
+/* userId (USERS.id) -> ongId (ONGS_PROFILES.id) | null, para linkar o cabeçalho do chat quando o peer é ONG */
+const ONG_ID_POR_USUARIO = {};
+
+function ongIdDoUsuario(userId) {
+  if (Object.hasOwn(ONG_ID_POR_USUARIO, userId)) return ONG_ID_POR_USUARIO[userId];
+  if (DEMO) return null;
+  ONG_ID_POR_USUARIO[userId] = null; // evita disparar de novo enquanto a busca está em andamento
+  API.ongIdPorUsuario(userId)
+    .then((r) => {
+      ONG_ID_POR_USUARIO[userId] = r.ong_id || null;
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (location.hash.startsWith('#/chats')) go();
+      /* comentários (post-viewer ou #/post/:id) têm sua própria renderização, fora do go() do roteador */
+      if (typeof drawComments == 'function' && typeof CURPOST != 'undefined' && CURPOST) drawComments(CURPOST);
+    });
+  return null;
+}
+
+/* USERS.id de uma ONG a partir do id do perfil dela (ONGS_PROFILES.id) */
+async function usuarioDaOng(ongId) {
+  let userId = ONG_PERFIL[ongId]?.dados?.userId;
+  if (!userId) {
+    try {
+      userId = (await API.perfilOngPublico(ongId)).user_id;
+    } catch {
+      userId = null;
+    }
+  }
+  return userId || null;
+}
+
 async function chatAbrirComOng(ongId) {
   if (DEMO) {
     location.hash = '#/chats';
@@ -1433,17 +1439,21 @@ async function chatAbrirComOng(ongId) {
 
   if (!temRecurso('chat')) return upsell('chat');
 
-  let userId = ONG_PERFIL[ongId]?.dados?.userId;
-  if (!userId) {
-    try {
-      userId = (await API.perfilOngPublico(ongId)).user_id;
-    } catch (e) {
-      userId = null;
-    }
-  }
+  const userId = await usuarioDaOng(ongId);
+  if (!userId) return toast('Não foi possível iniciar a conversa agora.');
 
   const o = ong(ongId);
-  await chatAbrirComUsuario(userId, o?.name || 'ONG', 'ONG', o?.logo || '');
+  await chatAbrirConversa({ id: String(userId), nome: o?.name || 'ONG', tipo: 'ONG', avatar: o?.logo || '' });
+}
+
+/* botão "Mensagem" do perfil público do doador: aqui o id já é o de USERS, sem tradução nenhuma */
+async function chatAbrirComDoador(userId, nome, avatar) {
+  if (DEMO) {
+    location.hash = '#/chats';
+    return;
+  }
+  if (!temRecurso('chat')) return upsell('chat');
+  await chatAbrirConversa({ id: String(userId), nome: nome || 'Doador(a)', tipo: 'DOADOR', avatar: avatar || '' });
 }
 
 /* ---------- tempo real ---------- */
@@ -1671,11 +1681,15 @@ if (chatTitulo) new MutationObserver(chatAtualizarTitulo).observe(chatTitulo, { 
    Tudo isso só existe na sessão real (ChatBackend.recursos); no demo os controles ficam escondidos.
    ===================================================================== */
 
+/* posts, perfis e Momentos compartilhados trazem o tipo verdadeiro em `tipoCompartilhado` (o `tipo` fica TEXT) */
+const chatTipoReal = (m) => (m.tipoCompartilhado ? String(m.tipoCompartilhado).toUpperCase() : m.tipo);
+const chatEhMomento = (m) => ['MOMENT_REPLY', 'MOMENT_SHARE'].includes(chatTipoReal(m));
+
 const chatMeu = () => (typeof chatMeuId == 'function' ? chatMeuId() : null);
 const chatMsgPorId = (mid, conv) => (CHAT_MSGS[conv ?? window.OPEN] || []).find((x) => String(x.id) == String(mid));
 const chatConfirmada = (m) => !!m && !m.status && !String(m.id).startsWith('tmp-');
 const chatIdadeMin = (m) => (Date.now() - new Date(m.criada_em).getTime()) / 60000;
-const chatPodeEditar = (m) => m.minha && m.tipo == 'TEXT' && !m.apagada && chatConfirmada(m) && chatIdadeMin(m) <= CHAT_EDITAR_MIN;
+const chatPodeEditar = (m) => m.minha && chatTipoReal(m) == 'TEXT' && !m.apagada && chatConfirmada(m) && chatIdadeMin(m) <= CHAT_EDITAR_MIN;
 const chatPodeApagarTodos = (m) => m.minha && !m.apagada && chatConfirmada(m) && chatIdadeMin(m) <= CHAT_APAGAR_TODOS_H * 60;
 
 /* texto curto de uma mensagem (citação, barra de resposta, fixadas) */
@@ -1684,13 +1698,14 @@ function chatRotuloMsg(m) {
   if (m.apagada) return 'Mensagem apagada';
   const t = {
     IMAGE: m.texto || 'Foto',
+    MOMENT_SHARE: 'Momento',
     VIDEO: 'Vídeo',
     AUDIO: 'Áudio',
     FILE: chatNomeArquivo(m),
     POST_SHARE: 'Publicação',
     PROFILE_SHARE: 'Perfil',
     MOMENT_REPLY: m.texto || 'Resposta a momento',
-  }[m.tipo];
+  }[chatTipoReal(m)];
   return String(t ?? m.texto ?? '').replace(/\s+/g, ' ').slice(0, 90);
 }
 
@@ -1753,7 +1768,7 @@ function chatMenuAbrir(mid, origem) {
     : [
         item('responder', 'reply', 'Responder'),
         m.texto ? item('copiar', 'copy', 'Copiar texto') : '',
-        m.tipo != 'MOMENT_REPLY' ? item('encaminhar', 'forward', 'Encaminhar') : '',
+        !chatEhMomento(m) ? item('encaminhar', 'forward', 'Encaminhar') : '',
         item('fixar', 'pin', m.fixada ? 'Desafixar' : 'Fixar'),
         chatPodeEditar(m) ? item('editar', 'edit', 'Editar') : '',
         item('apagar', 'trash', 'Apagar', true),
@@ -2177,7 +2192,7 @@ async function chatCopiar(mid) {
 
 function chatEncaminhar(mid) {
   const m = chatMsgPorId(mid);
-  if (!chatConfirmada(m) || m.apagada || m.tipo == 'MOMENT_REPLY') {
+  if (!chatConfirmada(m) || m.apagada || chatEhMomento(m)) {
     toast('Esta mensagem não pode ser encaminhada.');
     return;
   }
@@ -2205,7 +2220,7 @@ async function chatEncaminharPara(destId, btn) {
 
   try {
     const novo = await ChatBackend.enviar(destId, {
-      tipo: m.tipo,
+      tipo: chatTipoReal(m),
       texto: m.texto,
       midiaUrl: m.midia_url,
       nome: m.nome,

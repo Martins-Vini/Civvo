@@ -62,8 +62,12 @@ function renderStory() {
       <div style="text-align:center;font-size:24px;font-weight:700;text-shadow:0 2px 10px rgba(0,0,0,.45)">
         ${esc(it.caption || '')}
       </div>
+      <div class="rx" role="group" aria-label="Reações rápidas">
+        ${['❤️', '🙏', '👏', '😮'].map((x) => `<button type="button" aria-label="Reagir com ${x}" onclick="reagirMomento('${x}')">${x}</button>`).join('')}
+      </div>
       <div class="rp">
-        <input aria-label="Responder" placeholder="Responder…" onkeydown="if(event.key=='Enter'&&this.value.trim())responderMomento(this)">
+        <input aria-label="Responder" placeholder="Responder…" onkeydown="if(event.key=='Enter'){responderMomento(this)}">
+        <button class="sh" aria-label="Compartilhar momento" onclick="compartilharMomento()">${ic('share')}</button>
         <button class="sh ${lk ? 'liked' : ''}" aria-label="Curtir" aria-pressed="${lk}" onclick="likeStory(this)">${ic('heart')}</button>
       </div>
       <div class="tz">
@@ -77,6 +81,28 @@ function renderStory() {
   STREM = 5000;
   STSTART = Date.now();
   TM = setTimeout(() => stepStory(1), STREM);
+}
+
+/* reação rápida: o emoji sobe na tela e vai como resposta para a ONG (mesmo caminho do campo "Responder") */
+function reagirMomento(emoji) {
+  const sc = document.querySelector('.sc');
+  if (!sc) return;
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !document.documentElement.classList.contains('rm')) {
+    for (let i = 0; i < 5; i++) {
+      const f = document.createElement('span');
+      f.className = 'rx-f';
+      f.textContent = emoji;
+      f.style.setProperty('--dx', Math.round(Math.random() * 120 - 60) + 'px');
+      f.style.animationDelay = i * 90 + 'ms';
+      sc.appendChild(f);
+      setTimeout(() => f.remove(), 1700);
+    }
+  }
+  const inp = sc.querySelector('.rp input');
+  if (inp) {
+    inp.value = emoji;
+    responderMomento(inp);
+  }
 }
 
 function pauseStory() {
@@ -109,44 +135,71 @@ function likeStory(b) {
   b.setAttribute('aria-pressed', STLIKE.has(k));
 }
 
-/* responder a um momento vira uma mensagem no chat com quem postou (item 10, igual ao Instagram) */
+/* envia a resposta pro chat da ONG que postou o Momento (o back já cria a conversa, se não existir) */
 async function responderMomento(input) {
   const texto = input.value.trim();
   if (!texto) return;
+
+  const s = STORIES[SIDX];
+  const m = s && s.imgs[IIDX];
+  const it = typeof m == 'string' ? { caption: m } : m;
 
   if (DEMO) {
     toast('Resposta enviada.');
     input.value = '';
     return;
   }
-  if (!temRecurso('chat')) return upsell('chat');
 
-  const s = STORIES[SIDX];
-  const m = s && s.imgs[IIDX];
-  const momentId = m && typeof m == 'object' ? m.id : null;
-  if (!momentId) return emBreve('Não foi possível responder a este momento.');
-
-  const o = ong(s.o);
-  let userId = ONG_PERFIL[s.o]?.dados?.userId;
-  if (!userId) {
-    try {
-      userId = (await API.perfilOngPublico(s.o)).user_id;
-    } catch (e) {
-      userId = null;
-    }
+  if (!it || !it.id) {
+    toast('Não foi possível identificar este Momento.');
+    return;
   }
-  if (!userId) return toast('Não foi possível enviar a resposta agora.');
 
   input.disabled = true;
   try {
-    await ChatBackend.garantirConversa({ id: String(userId), nome: o?.name, tipo: 'ONG', avatar: o?.logo });
-    await ChatBackend.enviar(userId, { tipo: 'MOMENT_REPLY', momentId, texto });
-    toast('Resposta enviada.');
+    const userId = await usuarioDaOng(s.o);
+    if (!userId) throw new Error('Não foi possível identificar a ONG.');
+    await ChatBackend.enviar(String(userId), { tipo: 'MOMENT_REPLY', texto, momentId: it.id });
+    toast('Resposta enviada para a ONG.');
     input.value = '';
   } catch (e) {
-    toast(e.name == 'ApiError' && e.message ? e.message : 'Não foi possível enviar a resposta.');
+    toast(e.message || 'Não foi possível enviar a resposta.');
   } finally {
     input.disabled = false;
+  }
+}
+
+/* mesma telinha de escolha usada em sharePost() (components/post.js): chat da Civvo ou fora */
+function compartilharMomento() {
+  const s = STORIES[SIDX];
+  const m = s && s.imgs[IIDX];
+  const it = typeof m == 'string' ? { caption: m } : m;
+
+  if (DEMO) return emBreve('Compartilhar Momentos estará disponível em breve.');
+  if (!it || !it.id) return toast('Não foi possível identificar este Momento.');
+
+  pauseStory();
+  openModal(
+    `<h3>Compartilhar Momento</h3>
+     <button type="button" class="btn light full" onclick="closeModal();abrirCompartilharNaCivvo({tipo:'MOMENT_SHARE', momentId:${it.id}})">Compartilhar no chat da Civvo</button>
+     <button type="button" class="btn ghost full" style="margin-top:8px" onclick="closeModal();compartilharMomentoFora()">Compartilhar fora (WhatsApp, Instagram…)</button>`,
+    'Compartilhar'
+  );
+}
+
+/* Momentos expiram, então não dá pra linkar direto pra um deles como se faz com um post;
+   leva pro feed geral, convidando a pessoa a conhecer a Civvo */
+async function compartilharMomentoFora() {
+  const url = location.href.split('#')[0] + '#/feed';
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'Civvo', text: 'Veja este Momento na Civvo', url });
+      return;
+    }
+    await navigator.clipboard.writeText(url);
+    toast('Link copiado.');
+  } catch (e) {
+    if (e.name != 'AbortError') prompt('Copie o link:', url);
   }
 }
 

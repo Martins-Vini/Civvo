@@ -1,104 +1,157 @@
-/* Tela: busca de ONGs e Doadores, com abas separadas (item 9). */
+/* Tela: busca de ONGs e doadores. */
 
 let BUSCA_TIPO = 'ONG';
-let BUSCA_TMR = 0;
+const BUSCA_CACHE = {}; /* "DOADOR:consulta" -> resultados, para não repetir a mesma busca no back */
 
-const ongCardHtml = (o) => `
-  <a href="#/ong/${o.id}" class="gi" style="color:inherit">
-    ${av(o.name, o.h, 56)}
-    <b>${esc(o.name)}</b>
-    ${o.ver ? VER : ''}
-    <br>
-    <small style="color:var(--mut)">${esc(o.cat)} · ${o.followers}</small>
-  </a>`;
+const ongCards = (v) => {
+  if (!ONGS.length) {
+    return emptyState('busca', 'Nenhuma ONG cadastrada ainda.');
+  }
 
-/* resultado vindo da API real (/buscar), tanto para ONG quanto para doador */
-const resultadoCardHtml = (r) => {
-  const href = r.tipo == 'ONG' ? `#/ong/${r.ong_id}` : `#/doador/${r.user_id}`;
-  const sub = [r.subtitulo, r.cidade].filter(Boolean).join(' · ');
-  return `
-    <a href="${href}" class="gi" style="color:inherit">
-      ${av(r.nome, (r.ong_id || r.user_id || 0) * 70, 56, r.avatar)}
-      <b>${esc(r.nome)}</b>
-      ${r.is_verified ? VER : ''}
-      <br>
-      <small style="color:var(--mut)">${esc(sub)}</small>
-    </a>`;
+  const query = (v || '').toLowerCase();
+  /* operadores da Civvo (admins) têm a própria aba: não aparecem entre as ONGs */
+  const l = ONGS.filter((o) =>
+    !ehAdminOng(o) && (o.name + o.cat + o.city).toLowerCase().includes(query)
+  );
+
+  if (!l.length) {
+    return emptyState('busca', `Nenhuma ONG encontrada para “${esc(v)}”. Tente outro nome ou causa.`);
+  }
+
+  return l
+    .map((o) => `
+      <a href="#/ong/${o.id}" class="gi" style="color:inherit">
+        ${av(o.name, o.h, 56)}
+        <b>${esc(o.name)}</b>
+        ${o.ver ? VER : ''}
+        <br>
+        <small style="color:var(--mut)">${esc(o.cat)} · ${o.followers}</small>
+      </a>
+    `)
+    .join('');
 };
 
-function buscaTabsHtml() {
+/* operadores da Civvo (admins): perfis com o selo laranja */
+const operadorCards = (v) => {
+  const query = (v || '').toLowerCase().trim();
+  const l = ONGS.filter((o) => ehAdminOng(o) && String(o.name || '').toLowerCase().includes(query));
+
+  if (!l.length) {
+    return emptyState('busca', query ? `Nenhum operador encontrado para “${esc(v)}”.` : 'Nenhum operador da Civvo por aqui ainda.');
+  }
+
+  return l
+    .map((o) => `
+      <a href="#/ong/${o.id}" class="gi" style="color:inherit">
+        ${av(o.name, o.h, 56, o.logo)}
+        <b>${esc(o.name)}</b>${VER_ADMIN}
+        <br>
+        <small style="color:var(--mut)">Operador da Civvo</small>
+      </a>
+    `)
+    .join('');
+};
+
+/* um resultado de doador da busca unificada -> card.
+   Os nomes de campo aceitam algumas variações porque não há confirmação de 100% do formato
+   exato que o back devolve; se algo vier diferente do esperado, ajuste aqui (não quebra a tela). */
+function doadorCardHtml(r) {
+  const id = r.user_id ?? r.id;
+  const nome = r.nome_completo || r.nome || [r.nome_proprio, r.sobrenome].filter(Boolean).join(' ').trim() || r.apelido_unico || 'Doador(a)';
+  const foto = imgOk(r.avatar_url || r.foto || r.avatar);
+
   return `
-    <div class="seg" role="tablist" aria-label="Tipo de busca" style="margin-bottom:14px">
-      <button class="mt ${BUSCA_TIPO == 'ONG' ? 'on' : ''}" role="tab" aria-selected="${BUSCA_TIPO == 'ONG'}" onclick="buscaMudarTipo('ONG')">ONGs</button>
-      <button class="mt ${BUSCA_TIPO == 'DOADOR' ? 'on' : ''}" role="tab" aria-selected="${BUSCA_TIPO == 'DOADOR'}" onclick="buscaMudarTipo('DOADOR')">Doadores</button>
-    </div>`;
+    <a href="#/doador/${id}" class="gi" style="color:inherit">
+      ${av(nome, (Number(id) * 70) % 360, 56, foto)}
+      <b>${esc(nome)}</b>
+      <br>
+      <small style="color:var(--mut)">Doador(a)</small>
+    </a>
+  `;
 }
 
-function buscaMudarTipo(tipo) {
-  BUSCA_TIPO = tipo;
-  go();
-  setTimeout(() => $('#buscaIn')?.focus(), 0);
-}
-
-async function buscaResultados(v) {
-  const alvo = $('#rs');
-  if (!alvo) return;
+async function buscarDoadores(v) {
   const q = (v || '').trim();
+  const chave = 'DOADOR:' + q;
+  if (BUSCA_CACHE[chave]) return BUSCA_CACHE[chave];
+  if (DEMO) return [];
 
-  if (DEMO) {
-    alvo.innerHTML = BUSCA_TIPO == 'ONG' ? ongCards(q) : '<p class="emp">Busca de doadores estará disponível em breve nesta prévia.</p>';
+  try {
+    const r = await API.buscarPerfis(q, 'DOADOR');
+    const lista = Array.isArray(r) ? r : r.resultados || r.doadores || [];
+    BUSCA_CACHE[chave] = lista;
+    return lista;
+  } catch {
+    return [];
+  }
+}
+
+async function renderizarDoadores(v) {
+  const el = $('#rs');
+  if (!el) return;
+  el.innerHTML = '<p class="emp">Buscando…</p>';
+
+  const lista = await buscarDoadores(v);
+  if (!$('#rs')) return; /* a pessoa já saiu da tela de busca enquanto a resposta chegava */
+
+  if (!lista.length) {
+    el.innerHTML = v
+      ? emptyState('busca', `Nenhum doador encontrado para “${esc(v)}”.`)
+      : emptyState('busca', 'Digite um nome para buscar doadores.');
     return;
   }
 
-  alvo.innerHTML = '<p class="emp" role="status">Buscando…</p>';
-  try {
-    const lista = await API.buscar(q, BUSCA_TIPO);
-    alvo.innerHTML = lista.length
-      ? lista.map(resultadoCardHtml).join('')
-      : `<p class="emp">Nenhum${BUSCA_TIPO == 'ONG' ? 'a ONG encontrada' : ' doador encontrado'}${q ? ` para “${esc(q)}”` : ''}.</p>`;
-  } catch (e) {
-    alvo.innerHTML = '<p class="emp">Não foi possível buscar agora. Tente de novo.</p>';
-  }
+  el.innerHTML = lista.map(doadorCardHtml).join('');
 }
 
-function buscaDigitou(v) {
-  clearTimeout(BUSCA_TMR);
-  BUSCA_TMR = setTimeout(() => buscaResultados(v), DEMO ? 0 : 300);
+function setBuscaTipo(tipo) {
+  if (BUSCA_TIPO == tipo) return;
+  BUSCA_TIPO = tipo;
+  go();
 }
-
-const ongCards = (v) => {
-  if (!ONGS.length) return '<p class="emp">Nenhuma ONG cadastrada ainda.</p>';
-
-  const query = (v || '').toLowerCase();
-  const l = ONGS.filter((o) => (o.name + o.cat + o.city).toLowerCase().includes(query));
-
-  if (!l.length) return `<p class="emp">Nenhuma ONG encontrada para “${esc(v)}”. Tente outro nome ou causa.</p>`;
-
-  return l.map(ongCardHtml).join('');
-};
 
 V.buscar = () => {
+  const valorAtual = $('#bq')?.value || '';
+
+  const abas = `
+    <div class="seg" role="tablist" aria-label="Tipo de perfil" style="margin-bottom:14px">
+      <button type="button" role="tab" aria-selected="${BUSCA_TIPO == 'ONG'}" class="${BUSCA_TIPO == 'ONG' ? 'on' : ''}" onclick="setBuscaTipo('ONG')">ONGs</button>
+      <button type="button" role="tab" aria-selected="${BUSCA_TIPO == 'DOADOR'}" class="${BUSCA_TIPO == 'DOADOR' ? 'on' : ''}" onclick="setBuscaTipo('DOADOR')">Doadores</button>
+      <button type="button" role="tab" aria-selected="${BUSCA_TIPO == 'OPERADOR'}" class="${BUSCA_TIPO == 'OPERADOR' ? 'on' : ''}" onclick="setBuscaTipo('OPERADOR')">Operadores</button>
+    </div>`;
+
+  const oninput = BUSCA_TIPO == 'ONG'
+    ? `$('#rs').innerHTML=ongCards(this.value)`
+    : BUSCA_TIPO == 'OPERADOR'
+    ? `$('#rs').innerHTML=operadorCards(this.value)`
+    : `renderizarDoadores(this.value)`;
+  const placeholder = BUSCA_TIPO == 'ONG' ? 'Buscar por nome, causa ou cidade' : BUSCA_TIPO == 'OPERADOR' ? 'Buscar operador por nome' : 'Buscar doador por nome';
+  const inicial = BUSCA_TIPO == 'ONG'
+    ? ongCards(valorAtual)
+    : BUSCA_TIPO == 'OPERADOR'
+    ? operadorCards(valorAtual)
+    : emptyState('busca', 'Digite um nome para buscar doadores.');
+
   const content = `
     <div class="top"><h1>Explorar</h1></div>
-    ${buscaTabsHtml()}
-    <input 
-      id="buscaIn"
-      class="in" 
-      aria-label="Buscar ${BUSCA_TIPO == 'ONG' ? 'ONGs' : 'doadores'}" 
-      placeholder="Buscar por nome, causa ou cidade" 
-      oninput="buscaDigitou(this.value)" 
+    ${abas}
+    <input
+      id="bq"
+      class="in"
+      aria-label="Buscar"
+      placeholder="${placeholder}"
+      value="${esc(valorAtual)}"
+      oninput="${oninput}"
       style="margin-bottom:18px"
     >
-    <div 
-      id="rs" 
-      class="grid3" 
+    <div
+      id="rs"
+      class="grid3"
       style="grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); margin-top:0"
     >
-      ${DEMO && BUSCA_TIPO == 'ONG' ? ongCards('') : '<p class="emp" role="status">Carregando…</p>'}
+      ${inicial}
     </div>
   `;
-
-  setTimeout(() => buscaResultados($('#buscaIn')?.value || ''), 0);
 
   return shell(content, 'buscar');
 };

@@ -80,33 +80,16 @@ const volBox = (p) => {
   const vagas = v.vagas == null ? 'Vagas abertas' : `${v.vagas} ${v.vagas > 1 ? 'vagas' : 'vaga'}`;
   const resumo = [vagas, v.local && esc(v.local)].filter(Boolean).join(' · ');
 
-  const preenchidas = v.preenchidas || 0;
-  const pct = v.vagas ? Math.min(100, Math.round((preenchidas / v.vagas) * 100)) : 0;
-  const progresso = v.vagas
-    ? `<div class="prog">
-         <div class="prog-top"><b>${preenchidas}</b><span>de ${v.vagas} ${v.vagas > 1 ? 'vagas preenchidas' : 'vaga preenchida'}</span><span class="pct">${pct}%</span></div>
-         <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><b style="width:${pct}%"></b></div>
-       </div>`
-    : '';
-
   return `
   <div class="vol">
     <b>${resumo}</b>
     ${v.necessidades ? `<p>${esc(v.necessidades)}</p>` : ''}
     ${v.ate ? `<small>Inscrições até ${esc(v.ate)}</small>` : ''}
   </div>
-  ${progresso}
 `;
 };
 
-const volBtn = (p, o) => {
-  /* ONGs não se candidatam a vaga de voluntariado: pedem parceria com a ONG dona da vaga */
-  if (ROLE == 'ong') {
-    if (o.id == ME_ONG) return '';
-    return `<button class="btn sm" type="button" onclick="pedirParceria(${o.id}, ${p.id})">${lc('handshake', 16)} Solicitar parceria</button>`;
-  }
-
-  return `
+const volBtn = (p, o) => `
   <button 
     class="btn sm" 
     data-on="Candidatura enviada" 
@@ -117,29 +100,6 @@ const volBtn = (p, o) => {
     ${isVol(o.id, p.id) ? 'Candidatura enviada' : 'Quero ajudar'}
   </button>
 `;
-};
-
-/* ---- parceria entre ONGs (substitui "voluntariado" quando quem ajuda é outra ONG) ---- */
-function pedirParceria(toOngId, postId = null) {
-  openModal(
-    `<h3>Solicitar parceria</h3>
-     <p style="margin:8px 0;color:var(--mut);font-size:13px">Envie uma mensagem contando como sua ONG pode ajudar. A outra ONG vai receber um aviso para aceitar ou recusar.</p>
-     <textarea id="parceria-msg" rows="4" style="width:100%;margin-top:6px" placeholder="Escreva sua proposta de parceria…"></textarea>
-     <button class="btn full" style="margin-top:10px" onclick="enviarParceria(${toOngId}, ${postId ?? 'null'}, this)">Enviar solicitação</button>`,
-    'Parceria'
-  );
-}
-
-async function enviarParceria(toOngId, postId, btn) {
-  const msg = document.getElementById('parceria-msg')?.value.trim() || '';
-  try {
-    await comEspera(btn, 'Enviando…', () => API.solicitarParceria(toOngId, postId, msg));
-    closeModal();
-    toast('Solicitação de parceria enviada.');
-  } catch (e) {
-    toast(e.name == 'ApiError' && e.message ? e.message : 'Não foi possível enviar a solicitação.');
-  }
-}
 
 function decideVol(id, st) {
   const v = VOLUNT.find((x) => x.id == id);
