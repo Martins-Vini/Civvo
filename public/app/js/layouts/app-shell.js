@@ -19,11 +19,10 @@ const NAV = {
     ['perfil', 'user', 'Perfil', () => !DEMO && typeof pendenciasOng == 'function' && pendenciasOng().length > 0],
     ['config', 'gear', 'Config'],
   ],
-  /* o admin tem feed, busca e perfil, mais o painel de moderação (sem chat e sem doação) */
+  /* o admin tem feed, busca e perfil, mais o painel de moderação (sem chat, avisos de doador ou doação) */
   admin: [
     ['feed', 'home', 'Feed'],
     ['buscar', 'search', 'Buscar'],
-    ['avisos', 'bell', 'Avisos'],
     ['admin', 'dash', 'Admin'],
     ['perfil', 'user', 'Perfil'],
     ['config', 'gear', 'Config'],
@@ -81,11 +80,13 @@ const roleSeg = (close) => {
 };
 
 function openMenu() {
+  const seletor = MOSTRAR_SELETOR
+    ? `<label style="margin-top:0">Visão (demonstração)</label>${roleSeg(1)}`
+    : '';
   openModal(
     `<h3>Menu</h3>
-     <label style="margin-top:0">Visão (demonstração)</label>
-     ${roleSeg(1)}
-     <a class="btn light full" style="margin-top:22px" href="#/config" onclick="closeModal()">Configurações</a>
+     ${seletor}
+     <a class="btn light full" style="margin-top:${MOSTRAR_SELETOR ? 22 : 10}px" href="#/config" onclick="closeModal()">Configurações</a>
      <button class="btn ghost full" style="margin-top:10px" onclick="confirmarSair()">Sair</button>`,
     'Menu'
   );
@@ -245,7 +246,7 @@ function sugest() {
       const isFollowing = FOLLOW.has(o.id);
       return `
         <div class="sg">
-          <a href="#/ong/${o.id}" aria-label="Ver perfil de ${esc(o.name)}">${av(o.name, o.h, 38)}</a>
+          <a href="#/ong/${o.id}" aria-label="Ver perfil de ${esc(o.name)}">${av(o.name, o.h, 38, o.logo)}</a>
           <div>
             <a href="#/ong/${o.id}" style="color:inherit;text-decoration:none">${esc(o.name)}${selo(o)}</a>
             <small>${esc(o.cat)}</small>
@@ -258,8 +259,8 @@ function sugest() {
     })
     .join('') || '<p style="color:var(--mut)">Nenhuma sugestão por enquanto.</p>';
 
-  /* ONG não doa: "Seu impacto" não faz sentido pra ela. Mostra os 5 maiores doadores no lugar. */
-  let segundoCard;
+  /* ONG não doa e Admin não doa: cada papel vê o bloco de contexto adequado */
+  let segundoCard = '';
   if (ROLE == 'ong') {
     if (TOP_DOADORES === null && !DEMO) carregarTopDoadores();
     const lista = TOP_DOADORES || [];
@@ -267,6 +268,12 @@ function sugest() {
       ? lista.map(topDoadorHtml).join('')
       : '<p style="color:var(--mut)">Ainda sem doações. Assim que alguém doar para sua ONG, os maiores doadores aparecem aqui.</p>';
     segundoCard = `<div class="card sug"><h4>Doadores mais influentes</h4>${corpo}</div>`;
+  } else if (ROLE == 'admin') {
+    segundoCard = `<div class="card sug">
+         <h4>Moderação Civvo</h4>
+         <p style="color:var(--mut);font-size:13px;margin:6px 0 12px">Acompanhe denúncias, perfis e publique diálogos oficiais.</p>
+         <a class="btn light sm full" href="#/admin">Abrir painel admin</a>
+       </div>`;
   } else {
     segundoCard = `<div class="card sug">
          <h4>Seu impacto</h4>
@@ -304,7 +311,7 @@ const BN = {
     ['buscar', 'search', 'Buscar'],
     ['admin', 'dash', 'Admin'],
     'feed',
-    ['avisos', 'bell', 'Avisos'],
+    ['config', 'gear', 'Config'],
     'perfil',
   ],
 };

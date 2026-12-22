@@ -31,6 +31,15 @@ function agradecimentoHtml(id, ongNome, valor, status) {
 const pctOf = (c) => (c.meta ? Math.min(100, (c.atual / c.meta) * 100) : 0);
 
 V.doar = (id) => {
+  if (ROLE != 'doador') {
+    return shell(
+      `<div class="top"><h1>Fazer uma doação</h1></div>
+       <div class="card emp">Doações são realizadas exclusivamente por contas de Doador.<br><br><a class="btn light sm" href="#/feed">Voltar ao feed</a></div>`,
+      'feed',
+      { rightCol: 0 }
+    );
+  }
+
   const p = POSTS.find((x) => x.id == id);
   const o = p && ong(p.ong);
 

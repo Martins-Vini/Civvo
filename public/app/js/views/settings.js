@@ -260,7 +260,11 @@ V.config = () => {
   /* modo real: a chave fica no perfil e só dá para trocar, não listar várias nem remover daqui */
   const pixRows = pixDoador.map((x) => payRow('pix', x.id, `${x.tipo}: ${esc(x.chave)}`, DEMO)).join('');
 
-  const cardList = (USER.cartoes || []).length ? '' : 'Os dados ficam com o gateway de pagamento, em conformidade com a LGPD.';
+  const cardList = (USER.cartoes || []).length
+    ? ''
+    : DEMO
+      ? 'Os dados ficam com o gateway de pagamento, em conformidade com a LGPD.'
+      : 'Pagamento processado com segurança pelo Mercado Pago no momento da doação (em conformidade com a LGPD).';
   const cardRows = (USER.cartoes || []).map((x) => payRow('cartoes', x.id, `${x.bandeira} final ${x.final} · ${x.validade}`)).join('');
 
   const doadorHtml = ROLE == 'doador' ? `
@@ -280,7 +284,7 @@ V.config = () => {
           <small>${cardList}</small>
           ${cardRows}
         </div>
-        <button class="btn light sm" ${EB()} onclick="addCard()">Adicionar</button>
+        ${DEMO ? `<button class="btn light sm" onclick="addCard()">Adicionar</button>` : '<span class="tag" style="margin:0">Checkout seguro</span>'}
       </div>
     </div>
     <div class="card set">
@@ -378,12 +382,12 @@ V.termos = () =>
     ['9. Propriedade intelectual', ['A marca, o design e o software da Civvo pertencem à plataforma. O conteúdo que você publica continua sendo seu, e você nos autoriza a exibi-lo na plataforma para o funcionamento do serviço.']],
     ['10. Limitação de responsabilidade', ['Empenhamo-nos para manter a plataforma disponível e segura, mas não garantimos funcionamento ininterrupto. A Civvo não se responsabiliza por conteúdos de terceiros nem por atos das ONGs, dentro dos limites da lei.']],
     ['11. Encerramento da conta', ['Você pode excluir sua conta quando quiser. Podemos suspender ou encerrar contas que violem estes Termos ou a lei.']],
-    ['12. Alterações e foro', ['Podemos atualizar estes Termos e avisaremos sobre mudanças relevantes. Fica eleito o foro do domicílio do consumidor, conforme a legislação brasileira. Dúvidas: [e-mail de contato].']],
+    ['12. Alterações e foro', ['Podemos atualizar estes Termos e avisaremos sobre mudanças relevantes. Fica eleito o foro do domicílio do consumidor, conforme a legislação brasileira. Dúvidas: contato@civvo.org.']],
   ]);
 
 V.privacidade = () =>
   legalPag('Política de Privacidade', [
-    ['1. Quem somos', ['A Civvo é a controladora dos dados pessoais tratados na plataforma, nos termos da Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018). Contato do encarregado (DPO): [e-mail do encarregado].']],
+    ['1. Quem somos', ['A Civvo é a controladora dos dados pessoais tratados na plataforma, nos termos da Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018). Contato do encarregado (DPO): privacidade@civvo.org.']],
     ['2. Dados que coletamos', [
       'Cadastro: nome, e-mail, apelido, senha (armazenada de forma criptografada), CPF quando necessário para doações, e dados da ONG (CNPJ, razão social, endereço, telefone).',
       'Perfil e uso: foto, bio, redes sociais, causas de interesse, publicações, comentários, curtidas, quem você segue e quem segue você, candidaturas de voluntariado e mensagens.',

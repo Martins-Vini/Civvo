@@ -656,7 +656,27 @@ const usuarioCard = (u) => {
 };
 
 V.admin = () => {
-  if (DEMO) return emDev('Administração', 'admin');
+  if (ROLE != 'admin') {
+    return shell('<div class="card emp">Esta área é exclusiva da administração da Civvo.</div>', 'feed', { rightCol: 0 });
+  }
+  if (DEMO) {
+    const cards = (REPORTS || []).map((r) => `
+      <div class="card" style="padding:16px;margin-bottom:12px">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+          <b>${esc(r.titulo)}</b>
+          <span class="tag warn" style="margin:0">${esc(r.status)}</span>
+        </div>
+        <p style="margin:8px 0 4px;color:var(--mut);font-size:13.5px">${esc(r.motivo)}</p>
+        <small style="color:var(--mut)">${esc(r.data)}</small>
+      </div>
+    `).join('') || '<div class="card emp">Nenhuma denúncia pendente na demonstração.</div>';
+    return shell(
+      `<div class="top"><h1>Administração</h1><span class="tag" style="margin:0">Demonstração</span></div>
+       ${cards}`,
+      'admin',
+      { rightCol: 0 }
+    );
+  }
 
   const topo = (extra = '') => `
     <div class="top">

@@ -149,9 +149,9 @@ function roteia() {
   carregarApp();
 }
 
-// Lucide (lucide-static): carrega só os ícones que o app usa
+// Lucide (lucide-static): carrega todos os ícones usados pela interface
 const lucide = import.meta.glob(
-  '/node_modules/lucide-static/icons/{x,plus,pause,play,ellipsis,more-horizontal,trash-2,send,chevron-left,chevron-right,reply,pencil,flag,heart,camera,message-circle}.svg',
+  '/node_modules/lucide-static/icons/{x,plus,pause,play,ellipsis,more-horizontal,trash-2,send,chevron-left,chevron-right,reply,pencil,flag,heart,camera,message-circle,palette,triangle-alert,circle-alert,check,circle-check,image,zoom-in,map-pin,phone,link,user,file-text,target,building-2,users,upload,wallet,save,lock,eye,eye-off,info,calendar,clock,zap,share-2,clipboard-list,shield,video}.svg',
   { query: '?raw', import: 'default', eager: true }
 );
 
@@ -166,6 +166,12 @@ window.LUCIDE_SVG = (nome) => {
 
 addEventListener('hashchange', roteia);
 roteia();
+
+if ('serviceWorker' in navigator && import.meta.env?.PROD) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register(`${BASE}sw.js`).catch(() => {});
+  });
+}
 
 /* PWA: só em produção (no dev o Vite precisa do HMR sem cache no caminho) */
 if ('serviceWorker' in navigator && import.meta.env?.PROD) {

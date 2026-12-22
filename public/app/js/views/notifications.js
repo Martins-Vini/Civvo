@@ -70,9 +70,27 @@ const avisoCard = (n) => {
 };
 
 V.avisos = () => {
-  if (DEMO) return emDev('Avisos', 'avisos');
-
   const topo = (extra) => shell(`<div class="top"><h1>Avisos</h1></div>${extra}`, 'avisos', { rightCol: 0 });
+
+  if (DEMO) {
+    const lista = NOTIFS.filter((n) => !n.role || n.role === ROLE);
+    if (!lista.length) {
+      return topo(`<div class="card">${emptyState('avisos', 'Siga ONGs para ser avisado quando publicarem algo novo.', 'Nada por aqui ainda')}</div>`);
+    }
+    return topo(
+      lista
+        .map((n) => `
+          <a class="card" href="${esc(n.href || '#/feed')}" style="display:flex;gap:12px;align-items:center;padding:14px 16px;margin-bottom:10px;color:inherit">
+            <span class="tag" style="margin:0">${esc(n.kind || 'AVISO')}</span>
+            <div style="flex:1;min-width:0">
+              <span>${esc(n.text)}</span>
+              ${n.time ? `<small style="display:block;color:var(--mut)">${esc(n.time)}</small>` : ''}
+            </div>
+          </a>
+        `)
+        .join('')
+    );
+  }
 
   /* o aviso abre a publicação, que precisa estar no feed já carregado */
   if (!FEED && !FEED_ERRO) carregarFeedReal();

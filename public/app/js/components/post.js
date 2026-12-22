@@ -51,7 +51,9 @@ const postH = (p) => {
 
   const acaoBtn = isOwnPost
     ? `<button class="ph-btn" type="button" title="Gerenciar publicação" aria-label="Gerenciar publicação" onclick="managePost(${p.id})">${lc('ellipsis', 20)}</button>`
-    : `<button class="ph-btn" type="button" title="Denunciar publicação" aria-label="Denunciar publicação" onclick="openReport('POST', ${p.id})">${lc('flag', 18)}</button>`;
+    : ROLE == 'admin'
+      ? ''
+      : `<button class="ph-btn" type="button" title="Denunciar publicação" aria-label="Denunciar publicação" onclick="openReport('POST', ${p.id})">${lc('flag', 18)}</button>`;
 
   const campaignProgress = c
     ? `<div class="prog">
@@ -223,10 +225,10 @@ async function likePost(id) {
   }
 }
 
-const boostBtn = (p) =>
-  p.boosted
-    ? `<span class="tag">Impulsionado até ${esc(p.boostEnd || '')}</span>`
-    : `<button class="btn sm" ${EB()} onclick="openBoost(${p.id})">Add Impulso</button>`;
+const boostBtn = (p) => {
+  if (p.boosted) return `<span class="tag">${lc('zap', 13)} Impulsionado até ${esc(p.boostEnd || '')}</span>`;
+  return DEMO ? `<button class="btn sm" onclick="openBoost(${p.id})">Add Impulso</button>` : '';
+};
 
 function openBoost(id) {
   if (!DEMO) return emBreve('Impulsionar depois de publicar estará disponível em breve.');
@@ -322,6 +324,7 @@ const mediaOf = (p, o) => {
 const cta = (p, o) => {
   const c = p.camp;
   if (ROLE == 'ong' && p.ong == ME_ONG) return boostBtn(p);
+  if (ROLE != 'doador') return `<a class="btn light sm" href="#/ong/${o.id}">${lc('building-2', 16)} Ver ONG</a>`;
   if (p.vol) return volBtn(p, o);
   if (c) {
     return c.status == 'ENCERRADA'

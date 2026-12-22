@@ -1,70 +1,11 @@
-let EP = {};
-
-const F = (id, l, v = '', t = 'text', x = '') => `
-  <label for="${id}">${l}</label>
-  <input id="${id}" class="in" type="${t}" value="${esc(v)}" ${x}>
-`;
-
-const TA = (id, l, v = '', r = 3) => `
-  <label for="${id}">${l}</label>
-  <textarea id="${id}" class="in" rows="${r}">${esc(v)}</textarea>
-`;
-
-const IMG = (id, l, cur) => `
-  <label for="${id}">${l}</label>
-  ${cur ? `<img class="eprev" src="${esc(cur)}" alt="">` : ''}
-  <input id="${id}" class="in" type="file" accept="image/*" onchange="pickImg(this)">
-`;
-
-const grp = (h, b) => `
-  <div class="card set">
-    <h4>${h}</h4>
-    ${b}
-  </div>
-`;
-
-function pickImg(i) {
-  const f = i.files[0];
-  if (!f) return;
-
-  const W = i.id == 'eBan' ? 1200 : 400;
-  const H = i.id == 'eBan' ? 400 : 400;
-  const r = new FileReader();
-
-  r.onload = () => {
-    const im = new Image();
-    im.onload = () => {
-      const c = document.createElement('canvas');
-      c.width = W;
-      c.height = H;
-
-      const s = Math.max(W / im.width, H / im.height);
-      const w = im.width * s;
-      const h = im.height * s;
-
-      c.getContext('2d').drawImage(im, (W - w) / 2, (H - h) / 2, w, h);
-      EP[i.id] = c.toDataURL('image/jpeg', 0.85);
-
-      let p = i.previousElementSibling;
-      if (!p || p.tagName != 'IMG') {
-        p = document.createElement('img');
-        p.className = 'eprev';
-        p.alt = '';
-        i.before(p);
-      }
-      p.src = EP[i.id];
-    };
-    im.src = r.result;
-  };
-  r.readAsDataURL(f);
-}
-
 /* =====================================================================
-   MODO REAL: edição completa do perfil (ONG e doador)
-   Dados vêm de GET /perfil/me e são salvos em PUT /perfil/me.
-   Fotos vão por upload (POST /perfil/imagem) para o Cloudinary.
+   Edição completa do perfil (ONG, Doador e Administrador)
+   - Modo real: dados vêm de GET /perfil/me e são salvos em PUT /perfil/me;
+     fotos passam pelo recorte e vão via POST /perfil/imagem (Cloudinary).
+   - Modo demo (?demo): usa exatamente a mesma interface moderna, cores de capa
+     e editor de recorte, persistindo as alterações em memória durante a sessão.
    ===================================================================== */
-let PERFIL_ME = null; /* meus dados salvos no banco */
+let PERFIL_ME = null; /* meus dados salvos */
 let PERFIL_ERRO = '';
 let PERFIL_CARR = false;
 let EPF = null; /* estado da tela de edição */
@@ -79,14 +20,71 @@ const CORES_CAPA = [
   '#16a34a', '#059669', '#0d9488', '#0891b2', '#475569', '#111827',
 ];
 
+const blobParaDataUrl = (blob) =>
+  new Promise((ok, erro) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result);
+    r.onerror = () => erro(new Error('Não foi possível ler a imagem recortada.'));
+    r.readAsDataURL(blob);
+  });
+
+/* Monta o objeto de perfil para o modo demo a partir de USER / meOng() */
+function perfilDemoAtual() {
+  if (ROLE == 'ong' || ROLE == 'admin') {
+    const o = ROLE == 'admin'
+      ? (ONGS.find((x) => x.id == ME_ONG) || { id: ME_ONG || 99, name: 'Administração Civvo', is_admin: true })
+      : meOng();
+    return {
+      tipo: 'ONG',
+      is_admin: ROLE == 'admin' || !!o.admin,
+      ong_id: o.id,
+      nome_fantasia: o.name || '',
+      razao_social: o.razao || o.name || '',
+      cnpj: o.cnpj || '',
+      cnae: o.cnae || '',
+      historia: o.bio || '',
+      causas_atendidas: o.cat || '',
+      chave_pix: o.pix || '',
+      logo_url: o.logo || null,
+      banner_url: o.banner || null,
+      banner_cor: o.bannerCor || null,
+      missao: o.estatuto?.missao || '',
+      objetivos: o.estatuto?.objetivos || '',
+      gestao: o.estatuto?.gestao || '',
+      governanca: (o.governanca || []).join(', '),
+      plano_tipo: o.plano || ONG_PLANO || 'GRATUITO',
+      endereco: o.end || {},
+      telefone: o.tel || {},
+      redes: o.social || {},
+    };
+  }
+
+  return {
+    tipo: 'DOADOR',
+    nome: USER.nome || '',
+    sobrenome: USER.sobrenome || '',
+    apelido_unico: USER.apelido_unico || '',
+    cpf: USER.cpf || '',
+    bio: USER.bio || '',
+    avatar_url: USER.avatar_url || null,
+    banner_url: USER.banner_url || null,
+    banner_cor: USER.bannerCor || null,
+    causas: Array.isArray(USER.causas) ? [...USER.causas] : [],
+    voluntariados_publicos: USER.voluntariadosPublicos !== false,
+    chave_pix: USER.pix?.[0]?.chave || '',
+    endereco: USER.end || {},
+    telefone: USER.tel || {},
+    redes: USER.social || {},
+  };
+}
+
 /* resposta do back -> objetos que o app usa (USER / ONGS) */
 function aplicarMeuPerfil(p) {
   PERFIL_ME = p;
 
   if (p.tipo === 'ONG') {
     /* Quem sou eu como ONG: o login nem sempre devolve ongProfileId, mas o perfil sempre traz ong_id.
-       Sem isso, ME_ONG fica nulo/0 e a ONG não é reconhecida como dona das próprias publicações
-       (some o "Gerenciar" e o botão de excluir comentários de outras pessoas). */
+       Sem isso, ME_ONG fica nulo/0 e a ONG não é reconhecida como dona das próprias publicações. */
     if (p.ong_id != null && ME_ONG != p.ong_id) {
       const falso = ONGS.findIndex((x) => x.id === 0 && x.name === 'Sua ONG');
       if (falso >= 0) ONGS.splice(falso, 1);
@@ -100,6 +98,7 @@ function aplicarMeuPerfil(p) {
       ONGS.push(o);
     }
     Object.assign(o, dados);
+    if (p.endereco?.cidade) o.city = p.endereco.cidade;
     return;
   }
 
@@ -121,7 +120,6 @@ function aplicarMeuPerfil(p) {
       tel: { ddd: t.ddd || '', numero: t.numero || '', whats: !!t.whats },
       voluntariadosPublicos: p.voluntariados_publicos,
     });
-    /* chave Pix do doador (remetente): no modo real o back guarda uma só, em chave_pix */
     if (p.chave_pix !== undefined) {
       USER.pix = p.chave_pix ? [{ id: 1, tipo: pixTipo(p.chave_pix) || 'Chave', chave: p.chave_pix }] : [];
     }
@@ -129,6 +127,10 @@ function aplicarMeuPerfil(p) {
 }
 
 function carregarMeuPerfil() {
+  if (DEMO) {
+    PERFIL_ME = perfilDemoAtual();
+    return;
+  }
   if (PERFIL_CARR) return;
   PERFIL_CARR = true;
   PERFIL_ERRO = '';
@@ -282,18 +284,26 @@ function epArquivoEscolhido(inp) {
 }
 
 async function epEnviarImagem(alvo, blob) {
-  const fd = new FormData();
-  fd.append('tipo', alvo);
-  fd.append('image', blob, alvo + '.jpg');
+  let url;
+  if (DEMO) {
+    url = await blobParaDataUrl(blob);
+  } else {
+    const fd = new FormData();
+    fd.append('tipo', alvo);
+    fd.append('image', blob, alvo + '.jpg');
 
-  const r = await API.enviarImagemPerfil(fd);
-  if (!r || !r.url) throw new Error('O servidor não devolveu a imagem.');
+    const r = await API.enviarImagemPerfil(fd);
+    if (!r || !r.url) throw new Error('O servidor não devolveu a imagem.');
+    url = r.url;
+  }
 
   if (alvo == 'avatar') {
-    if (PERFIL_ME.tipo === 'ONG') PERFIL_ME.logo_url = r.url;
-    else PERFIL_ME.avatar_url = r.url;
+    if (PERFIL_ME.tipo === 'ONG') PERFIL_ME.logo_url = url;
+    else PERFIL_ME.avatar_url = url;
   } else {
-    PERFIL_ME.banner_url = r.url;
+    PERFIL_ME.banner_url = url;
+    PERFIL_ME.banner_cor = null;
+    EPF.cor = '';
     EPF.fotoCapa = true;
     EPF.removerFoto = false;
   }
@@ -307,7 +317,7 @@ async function epEnviarImagem(alvo, blob) {
 async function epRemoverFotoPerfil(btn) {
   const ehOng = PERFIL_ME.tipo === 'ONG';
   const ok = await comEspera(btn, 'Removendo…', async () => {
-    await API.atualizarMeuPerfil(ehOng ? { logo_url: null } : { avatar_url: null });
+    if (!DEMO) await API.atualizarMeuPerfil(ehOng ? { logo_url: null } : { avatar_url: null });
     if (ehOng) PERFIL_ME.logo_url = null;
     else PERFIL_ME.avatar_url = null;
     aplicarMeuPerfil(PERFIL_ME);
@@ -487,15 +497,24 @@ function epFoco(campo) {
 }
 
 /* ---------- a tela ---------- */
-function editarPerfilReal() {
+V['editar-perfil'] = () => {
   const topo = (c) => shell(`<div class="top"><h1>Editar perfil</h1></div>${c}`, 'perfil', { rightCol: 0 });
 
-  if (PERFIL_ERRO) {
-    return topo(`<div class="card emp" role="alert"><p>${esc(PERFIL_ERRO)}</p><button class="btn sm" onclick="recarregarMeuPerfil()">Tentar de novo</button></div>`);
-  }
-  if (!PERFIL_ME) {
-    carregarMeuPerfil();
-    return topo('<div class="card emp" role="status">Carregando seu perfil…</div>');
+  if (DEMO) {
+    /* garante que o objeto de edição acompanhe o perfil atual no modo demo */
+    const esperado = ROLE == 'ong' || ROLE == 'admin' ? 'ONG' : 'DOADOR';
+    if (!PERFIL_ME || PERFIL_ME.tipo !== esperado || (ROLE == 'admin') !== !!PERFIL_ME.is_admin) {
+      PERFIL_ME = perfilDemoAtual();
+      EPF = null;
+    }
+  } else {
+    if (PERFIL_ERRO) {
+      return topo(`<div class="card emp" role="alert"><p>${esc(PERFIL_ERRO)}</p><button class="btn sm" onclick="recarregarMeuPerfil()">Tentar de novo</button></div>`);
+    }
+    if (!PERFIL_ME) {
+      carregarMeuPerfil();
+      return topo('<div class="card emp" role="status">Carregando seu perfil…</div>');
+    }
   }
 
   const p = PERFIL_ME;
@@ -515,7 +534,7 @@ function editarPerfilReal() {
     };
   }
 
-  const pend = new Set(ehOng ? pendenciasOng().map((x) => x.campo) : []);
+  const pend = new Set(!DEMO && ehOng ? pendenciasOng().map((x) => x.campo) : []);
   const cont = (...ids) => ids.filter((i) => pend.has(i)).length;
   const e = p.endereco || {};
   const t = p.telefone || {};
@@ -554,7 +573,7 @@ function editarPerfilReal() {
      <input type="file" id="epFile" accept="image/*" hidden onchange="epArquivoEscolhido(this)">`,
     cont('epFoto', 'epCapa'),
     'epCapa'
-  ).replace('id="epCapa"', 'id="epCapa"');
+  );
 
   /* --- campos por tipo de conta --- */
   const dados = ehAdm
@@ -569,9 +588,9 @@ function editarPerfilReal() {
           FI('epCnae', 'building-2', 'CNAE', p.cnae, { falta: pend.has('epCnae') }) +
           TI('epBio', 'file-text', 'Nossa história', p.historia, { rows: 4, falta: pend.has('epBio'), max: 5000 }) +
           FI('epPix', 'wallet', 'Chave Pix para receber doações', p.chave_pix, {
-          falta: pend.has('epPix'),
-          dica: 'CPF, CNPJ, e-mail, celular com DDD ou chave aleatória. É a chave que os doadores veem ao doar por Pix.',
-        }),
+            falta: pend.has('epPix'),
+            dica: 'CPF, CNPJ, e-mail, celular com DDD ou chave aleatória. É a chave que os doadores veem ao doar por Pix.',
+          }),
         cont('epCnae', 'epBio', 'epPix')
       ) +
       grpI(
@@ -606,37 +625,43 @@ function editarPerfilReal() {
         })
       );
 
-  const endereco = grpI(
-    'map-pin',
-    'Endereço',
-    `<div class="row2">
-       <div>${FI('epCep', 'map-pin', 'CEP', e.cep, { x: 'inputmode="numeric" placeholder="00000-000" maxlength="9"', falta: pend.has('epCep') })}</div>
-       <div>${FI('epUf', 'map-pin', 'Estado (UF)', e.estado, { x: 'maxlength="2"' })}</div>
-     </div>` +
-      FI('epRua', 'map-pin', 'Rua', e.rua) +
-      `<div class="row2"><div>${FI('epBai', 'map-pin', 'Bairro', e.bairro)}</div><div>${FI('epCid', 'map-pin', 'Cidade', e.cidade)}</div></div>`,
-    cont('epCep')
-  );
+  const endereco = ehAdm
+    ? ''
+    : grpI(
+        'map-pin',
+        'Endereço',
+        `<div class="row2">
+           <div>${FI('epCep', 'map-pin', 'CEP', e.cep, { x: 'inputmode="numeric" placeholder="00000-000" maxlength="9"', falta: pend.has('epCep') })}</div>
+           <div>${FI('epUf', 'map-pin', 'Estado (UF)', e.estado, { x: 'maxlength="2"' })}</div>
+         </div>` +
+          FI('epRua', 'map-pin', 'Rua', e.rua) +
+          `<div class="row2"><div>${FI('epBai', 'map-pin', 'Bairro', e.bairro)}</div><div>${FI('epCid', 'map-pin', 'Cidade', e.cidade)}</div></div>`,
+        cont('epCep')
+      );
 
-  const telefone = grpI(
-    'phone',
-    'Telefone',
-    `<div class="row2">
-       <div>${FI('epDdd', 'phone', 'DDD', t.ddd, { x: 'inputmode="numeric" maxlength="2"', falta: pend.has('epDdd') })}</div>
-       <div>${FI('epNum', 'phone', 'Número', t.numero, { x: 'inputmode="numeric" maxlength="10"' })}</div>
-     </div>
-     <label class="rd"><input type="checkbox" id="epWpp" ${t.whats ? 'checked' : ''}> Este número tem WhatsApp</label>`,
-    cont('epDdd')
-  );
+  const telefone = ehAdm
+    ? ''
+    : grpI(
+        'phone',
+        'Telefone',
+        `<div class="row2">
+           <div>${FI('epDdd', 'phone', 'DDD', t.ddd, { x: 'inputmode="numeric" maxlength="2"', falta: pend.has('epDdd') })}</div>
+           <div>${FI('epNum', 'phone', 'Número', t.numero, { x: 'inputmode="numeric" maxlength="10"' })}</div>
+         </div>
+         <label class="rd"><input type="checkbox" id="epWpp" ${t.whats ? 'checked' : ''}> Este número tem WhatsApp</label>`,
+        cont('epDdd')
+      );
 
-  const redes = grpI(
-    'link',
-    'Redes sociais',
-    NET.map(([k, n]) => FI('epS_' + k, 'link', n, s[k] || '', { t: 'url', x: 'placeholder="https://"', falta: k === 'instagram' && pend.has('epS_instagram') })).join(''),
-    cont('epS_instagram')
-  );
+  const redes = ehAdm
+    ? ''
+    : grpI(
+        'link',
+        'Redes sociais',
+        NET.map(([k, n]) => FI('epS_' + k, 'link', n, s[k] || '', { t: 'url', x: 'placeholder="https://"', falta: k === 'instagram' && pend.has('epS_instagram') })).join(''),
+        cont('epS_instagram')
+      );
 
-  const privacidade = ehOng
+  const privacidade = ehOng || ehAdm
     ? ''
     : grpI(
         'eye',
@@ -648,7 +673,7 @@ function editarPerfilReal() {
          </div>`
       );
 
-  const resumo = ehOng && pend.size ? pendCard('epFoco') : '';
+  const resumo = !DEMO && ehOng && pend.size ? pendCard('epFoco') : '';
 
   const conteudo = `
     ${resumo}
@@ -675,10 +700,10 @@ function editarPerfilReal() {
   }, 60);
 
   return topo(conteudo);
-}
+};
 
 /* ---------- salvar ---------- */
-async function saveProfileReal(btn) {
+async function saveProfile(btn) {
   const p = PERFIL_ME;
   const e = $('#eerr');
   const v = (id) => ($('#' + id)?.value || '').trim();
@@ -731,38 +756,48 @@ async function saveProfileReal(btn) {
     });
   }
 
-  const end = { cep: v('epCep'), estado: v('epUf').toUpperCase(), rua: v('epRua'), bairro: v('epBai'), cidade: v('epCid') };
-  if (Object.values(end).some(Boolean)) {
-    if (!end.rua || !end.bairro || !end.cidade) return falha('Endereço: preencha rua, bairro e cidade.', !end.rua ? 'epRua' : !end.bairro ? 'epBai' : 'epCid');
-    if (!/^[A-Z]{2}$/.test(end.estado)) return falha('Endereço: o estado deve ter 2 letras (UF).', 'epUf');
-    if (end.cep.replace(/\D/g, '').length != 8) return falha('Endereço: o CEP deve ter 8 dígitos.', 'epCep');
-    d.endereco = end;
-  }
+  if (!ehAdm) {
+    const end = { cep: v('epCep'), estado: v('epUf').toUpperCase(), rua: v('epRua'), bairro: v('epBai'), cidade: v('epCid') };
+    if (Object.values(end).some(Boolean)) {
+      if (!end.rua || !end.bairro || !end.cidade) return falha('Endereço: preencha rua, bairro e cidade.', !end.rua ? 'epRua' : !end.bairro ? 'epBai' : 'epCid');
+      if (!/^[A-Z]{2}$/.test(end.estado)) return falha('Endereço: o estado deve ter 2 letras (UF).', 'epUf');
+      if (end.cep.replace(/\D/g, '').length != 8) return falha('Endereço: o CEP deve ter 8 dígitos.', 'epCep');
+      d.endereco = end;
+    }
 
-  const tel = { ddd: v('epDdd'), numero: v('epNum'), whats: !!$('#epWpp')?.checked };
-  if (tel.ddd || tel.numero) {
-    if (tel.ddd.replace(/\D/g, '').length != 2) return falha('Telefone: o DDD deve ter 2 dígitos.', 'epDdd');
-    const n = tel.numero.replace(/\D/g, '').length;
-    if (n < 8 || n > 9) return falha('Telefone: o número deve ter 8 ou 9 dígitos.', 'epNum');
-    d.telefone = tel;
-  }
+    const tel = { ddd: v('epDdd'), numero: v('epNum'), whats: !!$('#epWpp')?.checked };
+    if (tel.ddd || tel.numero) {
+      if (tel.ddd.replace(/\D/g, '').length != 2) return falha('Telefone: o DDD deve ter 2 dígitos.', 'epDdd');
+      const n = tel.numero.replace(/\D/g, '').length;
+      if (n < 8 || n > 9) return falha('Telefone: o número deve ter 8 ou 9 dígitos.', 'epNum');
+      d.telefone = tel;
+    }
 
-  const redes = {};
-  for (const [k, n] of NET) {
-    const u = v('epS_' + k);
-    if (u && !safeUrl(u)) return falha(`Link do ${n} inválido. Comece com https://`, 'epS_' + k);
-    redes[k] = u;
+    const redes = {};
+    for (const [k, n] of NET) {
+      const u = v('epS_' + k);
+      if (u && !safeUrl(u)) return falha(`Link do ${n} inválido. Comece com https://`, 'epS_' + k);
+      redes[k] = u;
+    }
+    d.redes = redes;
   }
-  d.redes = redes;
 
   d.banner_cor = EPF.cor || null;
   if (EPF.removerFoto) d.banner_url = null;
 
   const ok = await comEspera(btn, 'Salvando…', async () => {
+    if (DEMO) {
+      const atualizado = { ...p, ...d };
+      if (d.endereco) atualizado.endereco = d.endereco;
+      if (d.telefone) atualizado.telefone = d.telefone;
+      if (d.redes) atualizado.redes = d.redes;
+      aplicarMeuPerfil(atualizado);
+      audit('UPDATE', ehOng ? 'ongs_profiles' : 'doadores_profiles', 'Perfil atualizado.');
+      return;
+    }
+
     try {
       const r = await API.atualizarMeuPerfil(d);
-      /* GET /perfil/me devolve o perfil "cru" (sem envelope); aceita os dois formatos aqui também,
-         senão o Pix (e o resto) salva certinho no banco mas não atualiza na tela até recarregar tudo */
       const perfilAtualizado = r && r.perfil ? r.perfil : r;
       if (perfilAtualizado && perfilAtualizado.tipo) aplicarMeuPerfil(perfilAtualizado);
     } catch (err) {
@@ -792,14 +827,15 @@ async function saveProfileReal(btn) {
     .ep-badge{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:#f59e0b;background:rgba(245,158,11,.13);padding:3px 9px;border-radius:999px}
     .ep-badge .lc{color:#f59e0b}
     .ep-prev{position:relative;margin-bottom:60px}
-    .ep-cover{height:150px;border-radius:12px;background:linear-gradient(135deg,#2d4f61,#39677e)}
+    .ep-cover{height:150px;border-radius:12px;background:linear-gradient(135deg,#2d4f61,#39677e);transition:background .2s ease}
     .ep-avwrap{position:absolute;left:18px;bottom:-52px}
-    .ep-avwrap #epAv{border-radius:50%;border:4px solid var(--bg,#000);display:inline-block;line-height:0}
-    .ep-cam{position:absolute;right:-2px;bottom:-2px;width:34px;height:34px;border-radius:50%;border:2px solid var(--bg,#000);background:#b7e7ff;color:#0b1a22;display:grid;place-items:center;cursor:pointer;padding:0}
+    .ep-avwrap #epAv{border-radius:50%;border:4px solid var(--card,#fff);display:inline-block;line-height:0}
+    .ep-cam{position:absolute;right:-2px;bottom:-2px;width:34px;height:34px;border-radius:50%;border:2px solid var(--card,#fff);background:#b7e7ff;color:#0b1a22;display:grid;place-items:center;cursor:pointer;padding:0;box-shadow:0 2px 8px rgba(0,0,0,.25)}
     .ep-cores{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}
-    .ep-cor{position:relative;width:34px;height:34px;border-radius:50%;border:2px solid rgba(127,127,127,.4);cursor:pointer;display:grid;place-items:center;color:#fff;padding:0}
+    .ep-cor{position:relative;width:34px;height:34px;border-radius:50%;border:2px solid rgba(127,127,127,.4);cursor:pointer;display:grid;place-items:center;color:#fff;padding:0;transition:transform .12s ease}
+    .ep-cor:hover{transform:scale(1.08)}
     .ep-cor .lc{opacity:0;filter:drop-shadow(0 0 2px rgba(0,0,0,.6))}
-    .ep-cor.on{outline:3px solid #b7e7ff;outline-offset:2px}
+    .ep-cor.on{outline:3px solid var(--pri,#39677e);outline-offset:2px}
     .ep-cor.on .lc{opacity:1}
     .ep-custom{background:conic-gradient(#f43f5e,#f59e0b,#84cc16,#06b6d4,#6366f1,#d946ef,#f43f5e)}
     .ep-custom .lc{opacity:1}
@@ -822,201 +858,3 @@ async function saveProfileReal(btn) {
   `;
   document.head.appendChild(st);
 })();
-
-V['editar-perfil'] = () => {
-  if (!DEMO) return editarPerfilReal();
-
-  EP = {};
-  const ong = ROLE == 'ong';
-  const o = ong ? meOng() : null;
-  const e = (ong ? o.end : USER.end) || {};
-  const t = (ong ? o.tel : USER.tel) || {};
-  const s = (ong ? o.social : USER.social) || {};
-  const es = ong ? o.estatuto || {} : {};
-
-  const dados = ong
-    ? F('eNome', 'Nome fantasia', o.name) +
-      F('eRaz', 'Razão social (não editável)', o.razao || '', 'text', 'disabled') +
-      F('eCnpj', 'CNPJ (não editável)', o.cnpj || '', 'text', 'disabled') +
-      F('eCnae', 'CNAE', o.cnae || '') +
-      TA('eBio', 'Nossa história', o.bio || '', 4) +
-      F('eCat', 'Causas atendidas (separe por vírgula)', o.cat || '') +
-      F('ePix', 'Chave Pix para receber doações', o.pix || '') +
-      IMG('eLogo', 'Logo', o.logo) +
-      IMG('eBan', 'Banner (capa)', o.banner)
-    : `<div class="row2"><div>${F('eNome', 'Nome', USER.nome)}</div><div>${F('eSob', 'Sobrenome', USER.sobrenome)}</div></div>` +
-      F('eApe', 'Apelido único', USER.apelido_unico) +
-      TA('eBio', 'Bio', USER.bio) +
-      F('eCpf', 'CPF (opcional)', USER.cpf, 'text', 'inputmode="numeric"') +
-      IMG('eAva', 'Foto de perfil', USER.avatar_url);
-
-  const estatutoGovHtml = ong 
-    ? grp('Estatuto e governança', 
-        TA('eMis', 'Missão', es.missao || '', 2) + 
-        TA('eObj', 'Objetivos', es.objetivos || '', 2) + 
-        F('eGes', 'Gestão', es.gestao || '') + 
-        F('eGov', 'Pessoas governadoras (separe por vírgula)', (o.governanca || []).join(', '))
-      ) 
-    : grp('Causas de interesse', 
-        `<div class="chips dk">
-          ${CAUSAS.map((c) => `
-            <button class="chip ${USER.causas.includes(c) ? 'on' : ''}" aria-pressed="${USER.causas.includes(c)}" onclick="togCausa('${c}', this)">
-              ${c}
-            </button>
-          `).join('')}
-         </div>`
-      );
-
-  const enderecoHtml = grp('Endereço', `
-    <div class="row2">
-      <div>${F('eCep', 'CEP', e.cep || '', 'text', 'inputmode="numeric" placeholder="00000-000"')}</div>
-      <div>${F('eUf', 'Estado (UF)', e.estado || '', 'text', 'maxlength="2"')}</div>
-    </div>
-    ${F('eRua', 'Rua', e.rua || '')}
-    <div class="row2">
-      <div>${F('eBai', 'Bairro', e.bairro || '')}</div>
-      <div>${F('eCid', 'Cidade', e.cidade || '')}</div>
-    </div>
-  `);
-
-  const telefoneHtml = grp('Telefone', `
-    <div class="row2">
-      <div>${F('eDdd', 'DDD', t.ddd || '', 'text', 'inputmode="numeric" maxlength="2"')}</div>
-      <div>${F('eNum', 'Número', t.numero || '', 'text', 'inputmode="numeric"')}</div>
-    </div>
-    <label class="rd">
-      <input type="checkbox" id="eWpp" ${t.whats ? 'checked' : ''}> Este número tem WhatsApp
-    </label>
-  `);
-
-  const redesSociaisHtml = grp('Redes sociais', NET.map(([k, n]) => F('eS_' + k, n, s[k] || '', 'url', 'placeholder="https://"')).join(''));
-
-  const content = `
-    <div class="top"><h1>Editar perfil</h1></div>
-    ${grp('Dados', dados)}
-    ${estatutoGovHtml}
-    ${enderecoHtml}
-    ${telefoneHtml}
-    ${redesSociaisHtml}
-    <p class="dn-err" id="eerr" role="alert"></p>
-    <div class="acts">
-      <button class="btn" onclick="saveProfile(this)">Salvar alterações</button>
-      <a class="btn ghost" href="#/perfil">Cancelar</a>
-    </div>
-  `;
-
-  return shell(content, 'perfil', { rightCol: 0 });
-};
-
-async function saveProfile(btn) {
-  if (!DEMO) return saveProfileReal(btn);
-
-  const v = (id) => ($('#' + id)?.value || '').trim();
-  const e = $('#eerr');
-  const ong = ROLE == 'ong';
-
-  if (!v('eNome')) {
-    e.textContent = 'Informe o nome.';
-    return;
-  }
-  if (!ong && !v('eApe')) {
-    e.textContent = 'Informe o apelido único.';
-    return;
-  }
-  if (v('eCpf') && v('eCpf').replace(/\D/g, '').length != 11) {
-    e.textContent = 'O CPF deve ter 11 dígitos.';
-    return;
-  }
-  if (v('eCep') && !/^\d{5}-?\d{3}$/.test(v('eCep'))) {
-    e.textContent = 'CEP inválido. Use 8 dígitos.';
-    return;
-  }
-  if (v('eUf') && !/^[A-Za-z]{2}$/.test(v('eUf'))) {
-    e.textContent = 'O estado deve ter 2 letras (UF).';
-    return;
-  }
-
-  if (ong && v('ePix') && !pixTipo(v('ePix'))) {
-    e.textContent = PIX_ERRO;
-    return;
-  }
-
-  const social = {};
-  for (const [k, n] of NET) {
-    const u = v('eS_' + k);
-    if (u && !safeUrl(u)) {
-      e.textContent = `Link do ${n} inválido. Comece com https://`;
-      return;
-    }
-    social[k] = u;
-  }
-
-  const ok = await comEspera(btn, 'Salvando…', () => {
-    const end = {
-      cep: v('eCep'),
-      estado: v('eUf').toUpperCase(),
-      rua: v('eRua'),
-      bairro: v('eBai'),
-      cidade: v('eCid'),
-    };
-    const tel = { 
-      ddd: v('eDdd'), 
-      numero: v('eNum'), 
-      whats: $('#eWpp').checked 
-    };
-
-    if (ong) {
-      const o = meOng();
-      Object.assign(o, {
-        name: v('eNome'),
-        cnae: v('eCnae'),
-        bio: v('eBio'),
-        cat: v('eCat'),
-        pix: v('ePix'),
-        end,
-        tel,
-        social,
-        city: end.cidade || o.city,
-        estatuto: { 
-          missao: v('eMis'), 
-          objetivos: v('eObj'), 
-          gestao: v('eGes') 
-        },
-        governanca: v('eGov')
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
-      });
-
-      if (EP.eLogo) o.logo = EP.eLogo;
-      if (EP.eBan) o.banner = EP.eBan;
-    } else {
-      Object.assign(USER, {
-        nome: v('eNome'),
-        sobrenome: v('eSob'),
-        apelido_unico: v('eApe'),
-        bio: v('eBio'),
-        cpf: v('eCpf').replace(/\D/g, ''),
-        end,
-        tel,
-        social,
-        avatar_url: EP.eAva || USER.avatar_url,
-      });
-    }
-
-    audit('UPDATE', ong ? 'ongs_profiles' : 'doadores_profiles', 'Perfil atualizado.');
-  });
-
-  if (!ok) return;
-
-  toast('Perfil atualizado.');
-  location.hash = '#/perfil';
-}
-
-
-function togCausa(c, b) {
-  const i = USER.causas.indexOf(c);
-  i < 0 ? USER.causas.push(c) : USER.causas.splice(i, 1);
-  b.classList.toggle('on', i < 0);
-  b.setAttribute('aria-pressed', i < 0);
-}

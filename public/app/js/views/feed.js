@@ -62,15 +62,12 @@ V.feed = () => {
 
   const postsHtml = feedPosts() || '<div class="card emp">Ainda não há nenhum post por aqui.</div>';
 
+  const storiesBar = isOng || grupos.length
+    ? `<div class="top"><h2>Momentos</h2></div><div class="stories">${storyCreateBtn}${storiesHtml}</div>`
+    : '';
+
   return shell(
-    `<div class="top">
-       <h2>Momentos</h2>
-     </div>
-     ${
-       isOng || grupos.length
-         ? `<div class="stories">${storyCreateBtn}${storiesHtml}</div>`
-         : '<p class="emp" role="status">Ainda não há momentos postados.</p>'
-     }
+    `${storiesBar}
      ${postsHtml}
      ${feedFim()}`,
     'feed'

@@ -1401,8 +1401,16 @@ function painelGeralHtml() {
 }
 
 V.painel = () => {
-  if (DEMO) return emDev('Painel de gestão', 'painel');
   if (ROLE != 'ong') return shell('<div class="card emp">Esta área é exclusiva de ONGs.</div>', 'feed', { rightCol: 0 });
+  if (DEMO) {
+    return shell(
+      `<div class="top"><h1>Painel de gestão</h1><span class="tag" style="margin:0">Demonstração</span></div>
+       ${painelGeralHtml()}
+       ${volCard()}`,
+      'painel',
+      { rightCol: 0, wide: 1 }
+    );
+  }
 
   const abas = [
     ['geral', 'Visão geral'],

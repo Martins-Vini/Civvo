@@ -1,6 +1,6 @@
 /* Perfis. Doador: causas, ONGs apoiadas e histórico de doações. ONG: abas Sobre, Ações sociais, Objetivos e Publicações. */
 
-const nomeDoador = () => `${USER.nome} ${USER.sobrenome}`.trim();
+const nomeDoador = () => `${USER.nome} ${USER.sobrenome}`.trim() || 'Doador(a)';
 
 const SEG_BUSY = new Set();
 
@@ -465,16 +465,24 @@ V.perfil = () => {
   if (!DEMO && !PERFIL_ME && !PERFIL_CARR && !PERFIL_ERRO) carregarMeuPerfil();
 
   const ap = DONATIONS.filter((d) => d.status == 'APROVADO').length;
+  const apoiadasIds = DEMO
+    ? USER.apoios
+    : [...new Set(DONATIONS.filter((d) => d.status == 'APROVADO' && d.ong_id).map((d) => d.ong_id))];
 
   const causasContent = tags(USER.causas.join(',')) || 
     '<p class="emp">Você ainda não escolheu causas. <a href="#/editar-perfil">Escolher agora</a></p>';
 
-  const apoiosContent = USER.apoios
-    .map((id) => ong(id))
+  const apoiosContent = apoiadasIds
+    .map((id) => {
+      const o = ong(id);
+      if (o) return o;
+      const d = DONATIONS.find((x) => x.ong_id == id && x.ong_nome);
+      return d ? { id, name: d.ong_nome, h: (Number(id) * 70) % 360, logo: '' } : null;
+    })
     .filter(Boolean)
     .map((o) => `
       <a href="#/ong/${o.id}" class="gi" style="color:inherit">
-        ${av(o.name, o.h, 52)}
+        ${av(o.name, o.h, 52, o.logo)}
         <b style="font-size:13px">${esc(o.name)}</b>
       </a>
     `)
@@ -493,17 +501,11 @@ V.perfil = () => {
         : '')
     : '<p class="emp">Você ainda não fez nenhuma doação.</p>';
 
-  /* visível só para o próprio doador nesta página (#/perfil é sempre a própria conta, nunca a de outra pessoa) */
-  const sections = DEMO
-    ? [
-        ['Causas de interesse', causasContent, 0],
-        ['ONGs apoiadas', apoiosContent, 1],
-        ['Histórico de doações', doacoesContent, 0],
-      ]
-    : [
-        ['Causas de interesse', causasContent, 0],
-        ['Histórico de doações', doacoesContent, 0],
-      ];
+  const sections = [
+    ['Causas de interesse', causasContent, 0],
+    ['ONGs apoiadas', apoiosContent, 1],
+    ['Histórico de doações', doacoesContent, 0],
+  ];
 
   sections.push(['', blocoExcluirConta(), 0]);
 
@@ -513,7 +515,7 @@ V.perfil = () => {
 
   const meta = [
     [ap, 'doações aprovadas'],
-    [USER.apoios.length, 'ONGs apoiadas'],
+    [apoiadasIds.length, 'ONGs apoiadas'],
     [minhasCont && minhasCont.seguidores != null ? minhasCont.seguidores : '—', 'seguidores', "abrirLista('seguidores', null)"],
     [minhasCont && minhasCont.seguindo != null ? minhasCont.seguindo : FOLLOW.size + FOLLOW_DOADORES.size, 'seguindo', "abrirLista('seguindo', null)"],
   ];
@@ -545,10 +547,10 @@ function ongTab(o, sec, ps) {
     const dm = DEMANDS.filter((d) => d.ong == o.id || (!d.ong && o.id == ME_ONG));
 
     const campanhasHtml = cps.map((p) => `
-      <${ROLE == 'admin' ? 'div' : 'a'} class="lnk" ${ROLE == 'admin' ? '' : `href="#/doar/${p.id}"`} style="color:inherit">
+      <${ROLE == 'doador' ? 'a' : 'a'} class="lnk" href="${ROLE == 'doador' ? `#/doar/${p.id}` : `#/post/${p.id}`}" style="color:inherit">
         <span>${esc(p.text.slice(0, 60))}</span>
         <span>${money(p.camp.atual)} / ${money(p.camp.meta)}</span>
-      </${ROLE == 'admin' ? 'div' : 'a'}>
+      </a>
     `).join('') || '<p class="emp">Nenhuma campanha ativa.</p>';
 
     const demandasHtml = dm.map((d) => `
@@ -747,9 +749,9 @@ V.ong = (id, sec = 'publicacoes') => {
   const acts = me
     ? `<div class="acts"><a class="btn ghost sm" href="#/editar-perfil">${lc('pencil', 16)} Editar perfil</a></div>${!DEMO && ROLE == 'ong' ? pendCard() : ''}`
     : `<div class="acts">
-         ${ROLE == 'admin' ? '' : `<a class="btn sm" href="${op ? '#/doar/' + op.id : '#'}" ${op ? '' : 'aria-disabled="true"'}>Doar</a>`}
+         ${ROLE == 'doador' ? `<a class="btn sm" href="${op ? '#/doar/' + op.id : '#'}" ${op ? '' : 'aria-disabled="true"'}>Doar</a>` : ''}
          <button class="btn light sm" data-fo="${o.id}" aria-pressed="${f}" onclick="toggleSet(FOLLOW, ${o.id})">${f ? 'Seguindo' : 'Seguir'}</button>
-         ${ROLE == 'admin' || ehAdminOng(o) ? '' : `<button class="btn ghost sm" ${EB()} data-on="Candidatura enviada" data-off="Quero ser voluntário" aria-pressed="${v}" onclick="volunteer(${o.id}, null, this)">${v ? 'Candidatura enviada' : 'Quero ser voluntário'}</button>`}
+         ${ROLE == 'doador' && !ehAdminOng(o) && DEMO ? `<button class="btn ghost sm" data-on="Candidatura enviada" data-off="Quero ser voluntário" aria-pressed="${v}" onclick="volunteer(${o.id}, null, this)">${v ? 'Candidatura enviada' : 'Quero ser voluntário'}</button>` : ''}
          ${ROLE == 'admin' ? '' : `<button class="btn ghost sm" onclick="chatAbrirComOng(${o.id})">Mensagem</button>`}
          ${ROLE == 'admin' && o.userId && !ehAdminOng(o) ? `<button class="btn ghost sm" style="color:var(--bad)" onclick="abrirModerarUsuario(${o.userId}, '${nomeSeguro(o.name)}')">${lc('shield', 16)} Moderar</button>` : ''}
        </div>`;

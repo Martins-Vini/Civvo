@@ -19,15 +19,19 @@ const ongCards = (v) => {
   }
 
   return l
-    .map((o) => `
+    .map((o) => {
+      const seg = `${o.followers} ${o.followers === 1 ? 'seguidor' : 'seguidores'}`;
+      const sub = [o.cat, seg].filter(Boolean).join(' · ');
+      return `
       <a href="#/ong/${o.id}" class="gi" style="color:inherit">
-        ${av(o.name, o.h, 56)}
+        ${av(o.name, o.h, 56, o.logo)}
         <b>${esc(o.name)}</b>
         ${o.ver ? VER : ''}
         <br>
-        <small style="color:var(--mut)">${esc(o.cat)} · ${o.followers}</small>
+        <small style="color:var(--mut)">${esc(sub)}</small>
       </a>
-    `)
+    `;
+    })
     .join('');
 };
 

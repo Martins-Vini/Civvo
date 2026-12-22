@@ -54,6 +54,7 @@ function dzSolta(e) {
 }
 
 function openCreate(t = 'POST') {
+  if (ROLE != 'ong') return;
   const mom = t == 'MOMENTO';
   ED = {
     list: [],

@@ -1,25 +1,60 @@
 /* Sessão do usuário no front.
-   Centraliza leitura/gravação (sessionStorage) e converte a resposta de login do back
-   para o formato que o app logado (public/app/js/core/sessao.js) espera: { perfil, usuario, token }.
-   Fica separado do bridge.js para as páginas poderem importar sem dependência circular. */
+   - Sessões reais ficam em localStorage (persistem após fechar o navegador até o token vencer ou o usuário sair).
+   - Sessões de demonstração (?demo) ficam isoladas em sessionStorage para nunca sobrescrever um login real. */
 
 export const CHAVE = 'civvo.sessao';
+export const CHAVE_DEMO = 'civvo.sessao.demo';
 export const PERFIS = { DOADOR: 'doador', ONG: 'ong', ADMIN: 'admin' };
 
-export function lerSessao() {
+const ehModoDemoUrl = () =>
+  typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('demo');
+
+function lerJson(storage, chave) {
   try {
-    return JSON.parse(sessionStorage.getItem(CHAVE));
+    const bruto = storage.getItem(chave);
+    return bruto ? JSON.parse(bruto) : null;
   } catch {
     return null;
   }
 }
 
+export function lerSessao() {
+  if (ehModoDemoUrl()) {
+    return lerJson(sessionStorage, CHAVE_DEMO);
+  }
+
+  const persistida = lerJson(localStorage, CHAVE);
+  if (persistida && !persistida.demo) return persistida;
+
+  /* Migra automaticamente sessões antigas salvas em sessionStorage */
+  const antiga = lerJson(sessionStorage, CHAVE);
+  if (antiga && !antiga.demo) {
+    try {
+      localStorage.setItem(CHAVE, JSON.stringify(antiga));
+      sessionStorage.removeItem(CHAVE);
+    } catch {
+      /* ignora falha de cota */
+    }
+    return antiga;
+  }
+
+  return null;
+}
+
 export function salvarSessao(sessao) {
-  sessionStorage.setItem(CHAVE, JSON.stringify(sessao));
+  if (!sessao) return;
+  if (sessao.demo) {
+    sessionStorage.setItem(CHAVE_DEMO, JSON.stringify(sessao));
+    return;
+  }
+  localStorage.setItem(CHAVE, JSON.stringify(sessao));
+  sessionStorage.removeItem(CHAVE);
 }
 
 export function limparSessao() {
+  localStorage.removeItem(CHAVE);
   sessionStorage.removeItem(CHAVE);
+  sessionStorage.removeItem(CHAVE_DEMO);
 }
 
 /* Primeira tela depois do login: todos (inclusive o admin) começam no feed. O painel fica em #/admin. */

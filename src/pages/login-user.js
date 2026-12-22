@@ -4,6 +4,7 @@ import { mostrarModalSucesso } from './modal-sucesso.js';
 import { comCarregando } from './modal-carregando.js';
 import { mostrarEtapaCodigo } from './codigo-verificacao.js';
 import { configurarGoogle } from './google-auth.js';
+import { setupPasswordInputs } from './password-inputs.js';
 import logoCivvoSvg from '../assets/logo-civvo.svg';
 
 /* tempo (ms) que o modal de sucesso fica visível antes de entrar no app */
@@ -38,7 +39,10 @@ export function renderLoginUser() {
 
           <label class="auth-field" for="password">
             <span>Senha</span>
-            <input id="password" name="password" type="password" placeholder="Digite sua senha" autocomplete="current-password" required />
+            <div class="password-input-wrapper" data-password-field>
+              <input id="password" name="password" type="password" placeholder="Digite sua senha" autocomplete="current-password" required />
+              <button class="password-toggle" type="button" aria-label="Mostrar senha" aria-pressed="false"></button>
+            </div>
           </label>
 
           <a href="#/redefinir-senha" class="forgot-password">Esqueceu sua senha?</a>
@@ -70,6 +74,7 @@ export function renderLoginUser() {
   `;
 
     const form = document.getElementById('login-user-form');
+    setupPasswordInputs(form);
 
     const mostrarStatus = (texto, erro = false) => {
         form.querySelector('.auth-status')?.remove();
